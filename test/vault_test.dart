@@ -47,4 +47,41 @@ void main() {
     );
     expect((await reopened.unlock('new password')).single.counter, 7);
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test('opens vaults without a password and can add or remove one', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'authenticator-test-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/open.vault');
+    final vault = Vault(file);
+    addTearDown(vault.close);
+    expect(await vault.open(), isFalse);
+    await vault.setPassword('', []);
+    expect(vault.isProtected, isFalse);
+    final account = Account(name: 'Open account', secret: 'JBSWY3DP');
+    await vault.save([account]);
+    final data = await file.readAsString();
+    expect(data, isNot(contains(account.secret)));
+    expect(Vault.opensWithoutPassword(data), isTrue);
+    expect(await vault.needsPassword(), isFalse);
+    expect((await Vault.readBackup(data, '')).single.name, account.name);
+
+    vault.lock();
+    final accounts = await vault.unlock('');
+    expect(vault.isProtected, isFalse);
+    await vault.setPassword('a password', accounts);
+    expect(vault.isProtected, isTrue);
+    expect(await vault.needsPassword(), isTrue);
+    vault.lock();
+    await expectLater(
+      vault.unlock(''),
+      throwsA(isA<SecretBoxAuthenticationError>()),
+    );
+    await vault.setPassword('', await vault.unlock('a password'));
+    expect(await vault.needsPassword(), isFalse);
+    vault.lock();
+    expect((await vault.unlock('')).single.name, account.name);
+    expect(vault.isProtected, isFalse);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }

@@ -183,8 +183,10 @@ class _HomeState extends State<_Home> {
       setState(() {
         _vault = vault;
         _exists = exists;
+        _accounts = null;
         _startupError = null;
       });
+      if (exists) await _openWithoutPassword();
     } catch (_) {
       await vault?.close();
       const message =
@@ -198,6 +200,34 @@ class _HomeState extends State<_Home> {
     }
   }
 
+  /// Opens the current vault directly when it was saved without a password.
+  Future<void> _openWithoutPassword() async {
+    final vault = _vault;
+    if (vault == null) return;
+    bool needsPassword;
+    try {
+      needsPassword = await vault.needsPassword();
+    } catch (_) {
+      needsPassword = true;
+    }
+    if (needsPassword || !mounted || _vault != vault) return;
+    final error = await _unlock('', nested: true);
+    if (error != null && mounted) setState(() => _startupError = error);
+  }
+
+  Future<void> _createWithoutPassword() async {
+    final confirmed = await _confirm(
+      'Continue without a password?',
+      'Your codes will open without a password. Anyone who can use this '
+          'device or copy the vault file can see them. You can set a password '
+          'later in Vault settings.',
+      'Continue',
+    );
+    if (!confirmed || !mounted) return;
+    final error = await _unlock('');
+    if (error != null) _notice(error);
+  }
+
   Future<void> _chooseVault() => _run(() async {
     final directory = await getDirectoryPath(
       confirmButtonText: 'Open vault folder',
@@ -207,9 +237,10 @@ class _HomeState extends State<_Home> {
     }
   }, 'Could not open the folder picker.');
 
-  Future<String?> _unlock(String password) async {
-    if (_busy) return null;
-    setState(() => _busy = true);
+  Future<String?> _unlock(String password, {bool nested = false}) async {
+    if (_busy && !nested) return null;
+    final owner = !_busy;
+    if (owner) setState(() => _busy = true);
     try {
       if (_exists) {
         final accounts = await _vault!.unlock(password);
@@ -233,7 +264,7 @@ class _HomeState extends State<_Home> {
     } catch (_) {
       return 'Could not access the vault. Check the file and try again.';
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (owner && mounted) setState(() => _busy = false);
     }
   }
 
@@ -382,32 +413,34 @@ class _HomeState extends State<_Home> {
     }
     final data = await file.readAsString();
     if (!mounted) return;
-    final accounts = await showDialog<List<Account>>(
-      context: context,
-      barrierDismissible: false,
-      builder: (context) => AlertDialog(
-        title: const Text('Open encrypted backup'),
-        content: SizedBox(
-          width: 380,
-          child: _PasswordForm(
-            newPassword: false,
-            action: 'Import accounts',
-            cancel: () => Navigator.pop(context),
-            submit: (password, _) async {
-              try {
-                final records = await Vault.readBackup(data, password);
-                if (context.mounted) Navigator.pop(context, records);
-                return null;
-              } on SecretBoxAuthenticationError {
-                return 'Incorrect password or damaged backup.';
-              } catch (_) {
-                return 'Could not read this vault backup.';
-              }
-            },
-          ),
-        ),
-      ),
-    );
+    final accounts = Vault.opensWithoutPassword(data)
+        ? await Vault.readBackup(data, '')
+        : await showDialog<List<Account>>(
+            context: context,
+            barrierDismissible: false,
+            builder: (context) => AlertDialog(
+              title: const Text('Open encrypted backup'),
+              content: SizedBox(
+                width: 380,
+                child: _PasswordForm(
+                  newPassword: false,
+                  action: 'Import accounts',
+                  cancel: () => Navigator.pop(context),
+                  submit: (password, _) async {
+                    try {
+                      final records = await Vault.readBackup(data, password);
+                      if (context.mounted) Navigator.pop(context, records);
+                      return null;
+                    } on SecretBoxAuthenticationError {
+                      return 'Incorrect password or damaged backup.';
+                    } catch (_) {
+                      return 'Could not read this vault backup.';
+                    }
+                  },
+                ),
+              ),
+            ),
+          );
     if (accounts != null) {
       await _merge([
         for (final account in accounts)
@@ -482,24 +515,28 @@ class _HomeState extends State<_Home> {
       false;
 
   Future<void> _changePassword() async {
+    final protected = _vault!.isProtected;
     await showDialog<void>(
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text('Change vault password'),
+        title: Text(protected ? 'Change vault password' : 'Set vault password'),
         content: SizedBox(
           width: 380,
           child: _PasswordForm(
             newPassword: true,
-            requireCurrent: true,
-            action: 'Update password',
+            requireCurrent: protected,
+            action: protected ? 'Update password' : 'Set password',
             cancel: () => Navigator.pop(context),
             submit: (password, current) async {
               try {
-                await _vault!.unlock(current!);
+                if (protected) await _vault!.unlock(current!);
                 await _vault!.setPassword(password, _accounts!);
                 if (context.mounted) Navigator.pop(context);
-                _notice('Vault password updated');
+                if (mounted) setState(() {});
+                _notice(
+                  protected ? 'Vault password updated' : 'Vault password set',
+                );
                 return null;
               } on SecretBoxAuthenticationError {
                 return 'The current password is incorrect.';
@@ -507,6 +544,51 @@ class _HomeState extends State<_Home> {
                 return 'Could not change the vault password.';
               }
             },
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _removePassword() async {
+    await showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (context) => AlertDialog(
+        title: const Text('Remove vault password?'),
+        content: SizedBox(
+          width: 380,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                'Your codes will open without a password. Anyone who can use '
+                'this device or copy the vault file can see them. Backups you '
+                'save afterwards also open without a password.',
+                style: TextStyle(color: _muted, height: 1.5),
+              ),
+              const SizedBox(height: 18),
+              _PasswordForm(
+                newPassword: false,
+                action: 'Remove password',
+                cancel: () => Navigator.pop(context),
+                submit: (password, _) async {
+                  try {
+                    await _vault!.unlock(password);
+                    await _vault!.setPassword('', _accounts!);
+                    if (context.mounted) Navigator.pop(context);
+                    if (mounted) setState(() {});
+                    _notice('Vault password removed');
+                    return null;
+                  } on SecretBoxAuthenticationError {
+                    return 'The password is incorrect.';
+                  } catch (_) {
+                    return 'Could not remove the vault password.';
+                  }
+                },
+              ),
+            ],
           ),
         ),
       ),
@@ -600,7 +682,9 @@ class _HomeState extends State<_Home> {
                                 ? null
                                 : () {
                                     setState(() => _startupError = null);
-                                    _open();
+                                    _vault == null
+                                        ? _open()
+                                        : _openWithoutPassword();
                                   },
                             child: const Text('Try again'),
                           )
@@ -613,6 +697,13 @@ class _HomeState extends State<_Home> {
                             action: _exists ? 'Unlock vault' : 'Create vault',
                             submit: (password, _) => _unlock(password),
                           ),
+                        if (error == null && _vault != null && !_exists) ...[
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: _busy ? null : _createWithoutPassword,
+                            child: const Text('Continue without password'),
+                          ),
+                        ],
                         if (!_mobile && (_vault != null || error != null)) ...[
                           const SizedBox(height: 8),
                           TextButton.icon(
@@ -695,13 +786,15 @@ class _HomeState extends State<_Home> {
         const SizedBox(height: 5),
         _nav(_Page.settings, Icons.settings_outlined, 'Vault settings'),
         const Spacer(),
-        const Divider(color: _border),
-        const SizedBox(height: 8),
-        OutlinedButton.icon(
-          onPressed: _busy ? null : _lock,
-          icon: const Icon(Icons.lock_outline_rounded, size: 18),
-          label: const Text('Lock vault'),
-        ),
+        if (_vault!.isProtected) ...[
+          const Divider(color: _border),
+          const SizedBox(height: 8),
+          OutlinedButton.icon(
+            onPressed: _busy ? null : _lock,
+            icon: const Icon(Icons.lock_outline_rounded, size: 18),
+            label: const Text('Lock vault'),
+          ),
+        ],
       ],
     ),
   );
@@ -897,7 +990,9 @@ class _HomeState extends State<_Home> {
           _setting(
             Icons.archive_outlined,
             'Save encrypted backup',
-            'Copy the vault file. Your current password opens the copy.',
+            _vault!.isProtected
+                ? 'Copy the vault file. Your current password opens the copy.'
+                : 'Copy the vault file. The copy opens without a password.',
             () => _export(encrypted: true),
           ),
           const Divider(height: 1, color: _border),
@@ -914,19 +1009,34 @@ class _HomeState extends State<_Home> {
     _Surface(
       child: Column(
         children: [
-          _setting(
-            Icons.key_rounded,
-            'Change vault password',
-            'Protect this vault with a new password.',
-            _changePassword,
-          ),
-          const Divider(height: 1, color: _border),
-          _setting(
-            Icons.lock_outline_rounded,
-            'Lock vault',
-            'Hide your codes and require your password.',
-            _lock,
-          ),
+          if (_vault!.isProtected) ...[
+            _setting(
+              Icons.key_rounded,
+              'Change vault password',
+              'Protect this vault with a new password.',
+              _changePassword,
+            ),
+            const Divider(height: 1, color: _border),
+            _setting(
+              Icons.no_encryption_outlined,
+              'Remove vault password',
+              'Open your codes without a password.',
+              _removePassword,
+            ),
+            const Divider(height: 1, color: _border),
+            _setting(
+              Icons.lock_outline_rounded,
+              'Lock vault',
+              'Hide your codes and require your password.',
+              _lock,
+            ),
+          ] else
+            _setting(
+              Icons.key_rounded,
+              'Set vault password',
+              'This vault opens without a password. Add one to protect your codes.',
+              _changePassword,
+            ),
         ],
       ),
     ),

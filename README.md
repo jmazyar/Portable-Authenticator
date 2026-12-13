@@ -24,6 +24,7 @@ Use `-d windows` or `-d macos` on those platforms. For Android and iOS, start an
 - Time-based codes refresh automatically. The counter-based copy button generates the next code and commits the incremented counter before putting the code on the clipboard.
 - Use the account menu to rename, reorder, star, or remove accounts. Search matches account names and issuers.
 - The vault is encrypted with AES-256-GCM and a password-derived key using PBKDF2-HMAC-SHA256. Keep a copy of the password. It is required to reopen the vault and its encrypted backups.
+- To skip the password, choose **Continue without password** when creating the vault. The vault then opens automatically, and so do backups you save from it. Anyone with access to the device or the vault file can read your codes. Use **Vault settings → Set vault password** to add a password later, or **Remove vault password** to go back to no password.
 
 The vault lives in the platform's application support directory by default. **Vault settings** shows the file path. On desktop, **Choose vault folder** on the lock screen opens or creates `authenticator.vault` in the selected folder. On desktop and mobile, **Vault settings → Import encrypted backup** merges a backup into the current vault after you enter the backup password.
 
