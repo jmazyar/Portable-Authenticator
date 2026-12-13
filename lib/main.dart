@@ -104,6 +104,8 @@ class _HomeState extends State<_Home> {
   List<Account>? _accounts;
   bool _exists = false;
   bool _busy = false;
+  // True while checking whether an existing vault opens without a password.
+  bool _opening = true;
   String? _startupError;
   final _query = TextEditingController();
   final _clock = ValueNotifier(_seconds());
@@ -184,6 +186,7 @@ class _HomeState extends State<_Home> {
         _vault = vault;
         _exists = exists;
         _accounts = null;
+        _opening = exists;
         _startupError = null;
       });
       if (exists) await _openWithoutPassword();
@@ -193,7 +196,10 @@ class _HomeState extends State<_Home> {
           'Could not open the vault. Check the folder and close any other instance using it.';
       if (!mounted) return;
       if (_vault == null) {
-        setState(() => _startupError = message);
+        setState(() {
+          _startupError = message;
+          _opening = false;
+        });
       } else {
         _notice(message);
       }
@@ -204,15 +210,20 @@ class _HomeState extends State<_Home> {
   Future<void> _openWithoutPassword() async {
     final vault = _vault;
     if (vault == null) return;
-    bool needsPassword;
+    if (!_opening) setState(() => _opening = true);
     try {
-      needsPassword = await vault.needsPassword();
-    } catch (_) {
-      needsPassword = true;
+      bool needsPassword;
+      try {
+        needsPassword = await vault.needsPassword();
+      } catch (_) {
+        needsPassword = true;
+      }
+      if (needsPassword || !mounted || _vault != vault) return;
+      final error = await _unlock('', nested: true);
+      if (error != null && mounted) setState(() => _startupError = error);
+    } finally {
+      if (mounted && _vault == vault) setState(() => _opening = false);
     }
-    if (needsPassword || !mounted || _vault != vault) return;
-    final error = await _unlock('', nested: true);
-    if (error != null && mounted) setState(() => _startupError = error);
   }
 
   Future<void> _createWithoutPassword() async {
@@ -659,7 +670,11 @@ class _HomeState extends State<_Home> {
                         ),
                         const SizedBox(height: 18),
                         Text(
-                          _exists ? 'Unlock your vault' : 'Create your vault',
+                          _opening
+                              ? 'Opening your vault'
+                              : _exists
+                              ? 'Unlock your vault'
+                              : 'Create your vault',
                           textAlign: TextAlign.center,
                           style: const TextStyle(
                             fontSize: 28,
@@ -669,7 +684,9 @@ class _HomeState extends State<_Home> {
                         const SizedBox(height: 10),
                         Text(
                           error ??
-                              (_exists
+                              (_opening
+                                  ? 'Loading your accounts.'
+                                  : _exists
                                   ? 'Enter your vault password to access your codes.'
                                   : 'Keep your two-factor codes in an encrypted vault on this device.'),
                           textAlign: TextAlign.center,
@@ -688,7 +705,7 @@ class _HomeState extends State<_Home> {
                                   },
                             child: const Text('Try again'),
                           )
-                        else if (_vault == null)
+                        else if (_vault == null || _opening)
                           const Center(child: CircularProgressIndicator())
                         else
                           _PasswordForm(

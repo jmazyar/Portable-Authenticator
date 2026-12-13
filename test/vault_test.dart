@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:cryptography/cryptography.dart';
@@ -64,6 +65,7 @@ void main() {
     final data = await file.readAsString();
     expect(data, isNot(contains(account.secret)));
     expect(Vault.opensWithoutPassword(data), isTrue);
+    expect(jsonDecode(data)['rounds'], 1);
     expect(await vault.needsPassword(), isFalse);
     expect((await Vault.readBackup(data, '')).single.name, account.name);
 
