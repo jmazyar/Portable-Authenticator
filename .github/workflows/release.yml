@@ -55,10 +55,28 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
+      # Flutter publishes no prebuilt Linux arm64 SDK, so flutter-action can't
+      # install it there. On that runner, check out the same release from git.
+      - if: matrix.target != 'linux-arm64'
+        uses: subosito/flutter-action@v2
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           cache: true
+      - if: matrix.target == 'linux-arm64'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/flutter
+          key: flutter-git-${{ env.FLUTTER_VERSION }}-${{ runner.os }}-${{ runner.arch }}
+      - name: Install Flutter from git
+        if: matrix.target == 'linux-arm64'
+        run: |
+          sdk="$RUNNER_TEMP/flutter"
+          if [[ ! -x "$sdk/bin/flutter" ]]; then
+            git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
+          fi
+          echo "$sdk/bin" >> "$GITHUB_PATH"
+          "$sdk/bin/flutter" --disable-analytics
+          "$sdk/bin/flutter" --version
       - if: runner.os == 'Linux'
         run: |
           sudo apt-get update
