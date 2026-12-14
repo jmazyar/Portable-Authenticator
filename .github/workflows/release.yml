@@ -1,8 +1,14 @@
 name: Build release
 
+# A push to main releases automatically when the version in Cargo.toml has no tag yet:
+# the workflow checks, builds, tags the commit, and publishes the release.
+# Other pushes to main only run the checks. Running the workflow by hand builds every
+# platform and also releases when the version is new.
 on:
   push:
+    branches: [main]
     tags: ['v[0-9]*']
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
 permissions:
@@ -13,212 +19,211 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: '3.50.2'
+  CARGO_TERM_COLOR: always
 
 jobs:
   verify:
     runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
+      release: ${{ steps.version.outputs.release }}
+      build: ${{ steps.version.outputs.build }}
     steps:
       - uses: actions/checkout@v4
-      - name: Check release version
-        if: github.ref_type == 'tag'
+      - name: Decide whether to release
+        id: version
         shell: bash
         run: |
-          version=$(sed -nE 's/^version: ([0-9]+\.[0-9]+\.[0-9]+)\+[0-9]+$/\1/p' pubspec.yaml)
-          if [[ -z "$version" || "v$version" != "$GITHUB_REF_NAME" ]]; then
-            echo 'Tag must match the pubspec.yaml version without the build number.'
+          version=$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' Cargo.toml | head -n 1)
+          if [[ -z "$version" ]]; then
+            echo 'Cargo.toml has no version.'
             exit 1
           fi
-      - uses: subosito/flutter-action@v2
+          tag="v$version"
+          release=false
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            if [[ "$tag" != "$GITHUB_REF_NAME" ]]; then
+              echo "Tag $GITHUB_REF_NAME does not match version $version in Cargo.toml."
+              exit 1
+            fi
+            release=true
+          elif [[ "$GITHUB_REF" == refs/heads/main ]]; then
+            if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+              echo "$tag is already released. Bump the version in Cargo.toml to release again." >> "$GITHUB_STEP_SUMMARY"
+            else
+              release=true
+              echo "Releasing $tag." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          build=$release
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            build=true
+          fi
+          {
+            echo "tag=$tag"
+            echo "release=$release"
+            echo "build=$build"
+          } >> "$GITHUB_OUTPUT"
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - run: dart format --output=none --set-exit-if-changed lib test
-      - run: flutter analyze --no-pub
-      - run: flutter test --no-pub
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
 
-  desktop:
+  build:
     needs: verify
+    if: needs.verify.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-24.04
-            target: linux-x64
-          - os: ubuntu-24.04-arm
-            target: linux-arm64
           - os: windows-2025
-            target: windows-x64
+            target: x86_64-pc-windows-msvc
+            name: windows-x64
+          - os: windows-2025
+            target: aarch64-pc-windows-msvc
+            name: windows-arm64
+          # Building on the oldest supported Ubuntu keeps the binaries compatible with older distributions.
+          - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
+            name: linux-x64
+          - os: ubuntu-22.04-arm
+            target: aarch64-unknown-linux-gnu
+            name: linux-arm64
           - os: macos-latest
-            target: macos-universal
+            target: aarch64-apple-darwin
+            name: macos-universal
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      # Flutter publishes no prebuilt Linux arm64 SDK, so flutter-action can't
-      # install it there. On that runner, check out the same release from git.
-      - if: matrix.target != 'linux-arm64'
-        uses: subosito/flutter-action@v2
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - if: matrix.target == 'linux-arm64'
-        uses: actions/cache@v4
+          targets: ${{ matrix.name == 'macos-universal' && 'aarch64-apple-darwin,x86_64-apple-darwin' || matrix.target }}
+      - uses: Swatinem/rust-cache@v2
         with:
-          path: ${{ runner.temp }}/flutter
-          key: flutter-git-${{ env.FLUTTER_VERSION }}-${{ runner.os }}-${{ runner.arch }}
-      - name: Install Flutter from git
-        if: matrix.target == 'linux-arm64'
-        run: |
-          sdk="$RUNNER_TEMP/flutter"
-          if [[ ! -x "$sdk/bin/flutter" ]]; then
-            git clone --depth 1 --branch "$FLUTTER_VERSION" https://github.com/flutter/flutter.git "$sdk"
-          fi
-          echo "$sdk/bin" >> "$GITHUB_PATH"
-          "$sdk/bin/flutter" --disable-analytics
-          "$sdk/bin/flutter" --version
+          key: ${{ matrix.target }}
       - if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev
-      - run: flutter pub get --enforce-lockfile
-      - name: Package Linux bundle
-        if: runner.os == 'Linux'
-        env:
-          TARGET: ${{ matrix.target }}
-        run: |
-          flutter build linux --release --no-pub
-          mkdir -p dist
-          tar -czf "dist/portable-authenticator-$TARGET.tar.gz" -C "build/linux/${TARGET#linux-}/release" bundle
-      - name: Package Windows bundle
+        run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev
+
+      - name: Package Windows executable
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
-          flutter build windows --release --no-pub
+          cargo build --release --locked --target ${{ matrix.target }}
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $bundle = 'build/windows/x64/runner/Release'
-          foreach ($dll in @('msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $bundle $dll) -PathType Leaf)) {
-              throw "Windows bundle is missing $dll"
-            }
-          }
-          New-Item -ItemType Directory -Force dist
-          Compress-Archive -Path "$bundle/*" -DestinationPath 'dist/portable-authenticator-windows-x64.zip'
-          $marker = Join-Path $bundle 'portable.mode'
-          New-Item -ItemType File -Path $marker
-          try {
-            Compress-Archive -Path "$bundle/*" -DestinationPath 'dist/portable-authenticator-windows-x64-portable.zip'
-          } finally {
-            Remove-Item -LiteralPath $marker
-          }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "target/${{ matrix.target }}/release/portable-authenticator.exe" "dist/portable-authenticator-${{ matrix.name }}.exe"
+
+      - name: Package Linux binary
+        if: runner.os == 'Linux'
+        run: |
+          cargo build --release --locked --target ${{ matrix.target }}
+          mkdir -p dist
+          tar -czf "dist/portable-authenticator-${{ matrix.name }}.tar.gz" -C "target/${{ matrix.target }}/release" portable-authenticator
+
       - name: Package macOS app
         if: runner.os == 'macOS'
         run: |
-          flutter build macos --release --no-pub
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/macos/Build/Products/Release/portable_authenticator.app dist/portable-authenticator-macos-universal.zip
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-${{ matrix.target }}
-          path: dist/*
-          if-no-files-found: error
+          cargo build --release --locked --target aarch64-apple-darwin
+          cargo build --release --locked --target x86_64-apple-darwin
+          version=$(sed -nE 's/^version = "(.*)"$/\1/p' Cargo.toml | head -n 1)
+          app="dist/Portable Authenticator.app"
+          mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+          lipo -create -output "$app/Contents/MacOS/portable-authenticator" \
+            target/aarch64-apple-darwin/release/portable-authenticator \
+            target/x86_64-apple-darwin/release/portable-authenticator
+          iconset="$RUNNER_TEMP/AppIcon.iconset"
+          mkdir -p "$iconset"
+          for size in 16 32 128 256; do
+            sips -z $size $size assets/app_icon.png --out "$iconset/icon_${size}x${size}.png" >/dev/null
+            double=$((size * 2))
+            if [ $double -le 256 ]; then
+              sips -z $double $double assets/app_icon.png --out "$iconset/icon_${size}x${size}@2x.png" >/dev/null
+            fi
+          done
+          iconutil -c icns "$iconset" -o "$app/Contents/Resources/AppIcon.icns"
+          cat > "$app/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>CFBundleExecutable</key><string>portable-authenticator</string>
+            <key>CFBundleIdentifier</key><string>com.portableauth.portableAuthenticator</string>
+            <key>CFBundleName</key><string>Portable Authenticator</string>
+            <key>CFBundleDisplayName</key><string>Portable Authenticator</string>
+            <key>CFBundleIconFile</key><string>AppIcon</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>CFBundleShortVersionString</key><string>$version</string>
+            <key>CFBundleVersion</key><string>$version</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict>
+          </plist>
+          EOF
+          codesign --force --deep --sign - "$app"
+          ditto -c -k --sequesterRsrc --keepParent "$app" dist/portable-authenticator-macos-universal.zip
+          rm -rf "$app"
 
-  android:
-    needs: verify
-    runs-on: ubuntu-24.04
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '21'
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - name: Package Android
-        env:
-          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
-          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Report sizes
+        shell: bash
         run: |
-          mkdir -p dist
-          if [[ -n "${ANDROID_KEYSTORE_BASE64}$ANDROID_KEYSTORE_PASSWORD$ANDROID_KEY_ALIAS$ANDROID_KEY_PASSWORD" ]]; then
-            : "${ANDROID_KEYSTORE_BASE64:?Missing Android keystore}"
-            : "${ANDROID_KEYSTORE_PASSWORD:?Missing Android keystore password}"
-            : "${ANDROID_KEY_ALIAS:?Missing Android key alias}"
-            : "${ANDROID_KEY_PASSWORD:?Missing Android key password}"
-            umask 077
-            export ANDROID_KEYSTORE_PATH="$RUNNER_TEMP/authenticator-release.jks"
-            trap 'rm -f -- "$ANDROID_KEYSTORE_PATH"' EXIT
-            printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$ANDROID_KEYSTORE_PATH"
-            flutter build apk --release --no-pub
-            cp build/app/outputs/flutter-apk/app-release.apk dist/portable-authenticator-android.apk
-            flutter build appbundle --release --no-pub
-            cp build/app/outputs/bundle/release/app-release.aab dist/portable-authenticator-android.aab
-          else
-            flutter build apk --release --no-pub
-            cp build/app/outputs/flutter-apk/app-release.apk dist/portable-authenticator-android-preview.apk
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-android
-          path: dist/*
-          if-no-files-found: error
+          {
+            echo "### ${{ matrix.name }}"
+            echo '| File | Size |'
+            echo '| --- | --- |'
+            for file in dist/*; do
+              bytes=$(wc -c < "$file")
+              echo "| $(basename "$file") | $(awk "BEGIN { printf \"%.1f MB\", $bytes / 1048576 }") |"
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
 
-  ios:
-    needs: verify
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: ${{ env.FLUTTER_VERSION }}
-          cache: true
-      - run: flutter pub get --enforce-lockfile
-      - name: Package iOS simulator app
-        run: |
-          flutter build ios --simulator --debug --no-pub
-          mkdir -p dist
-          ditto -c -k --sequesterRsrc --keepParent build/ios/iphonesimulator/Runner.app dist/portable-authenticator-ios-simulator.zip
-      - name: Package signed iOS device app
-        env:
-          IOS_CERTIFICATE_BASE64: ${{ secrets.IOS_CERTIFICATE_BASE64 }}
-          IOS_CERTIFICATE_PASSWORD: ${{ secrets.IOS_CERTIFICATE_PASSWORD }}
-          IOS_PROVISIONING_PROFILE_BASE64: ${{ secrets.IOS_PROVISIONING_PROFILE_BASE64 }}
-          IOS_EXPORT_METHOD: ${{ vars.IOS_EXPORT_METHOD || 'app-store-connect' }}
-        run: bash .github/scripts/package-ios.sh
       - uses: actions/upload-artifact@v4
         with:
-          name: release-ios
+          name: release-${{ matrix.name }}
           path: dist/*
           if-no-files-found: error
 
   release:
-    if: github.ref_type == 'tag'
-    needs: [desktop, android, ios]
+    needs: [verify, build]
+    if: needs.verify.outputs.release == 'true'
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           pattern: release-*
           merge-multiple: true
           path: dist
-      - name: Create or refresh draft release
+      - name: Tag and publish the release
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.verify.outputs.tag }}
         run: |
-          tag="$GITHUB_REF_NAME"
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --verify-tag --draft --generate-notes --title "Portable Authenticator $tag"
-          fi
-          if [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != true ]]; then
-            echo 'This tag already has a published release.'
-            exit 1
-          fi
+          tag="$TAG"
           (cd dist && sha256sum -- * > SHA256SUMS.txt)
-          gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+          notes="$RUNNER_TEMP/release-notes.md"
+          .github/scripts/release-notes.sh "$tag" "$GITHUB_REPOSITORY" dist > "$notes"
+          # Append GitHub's list of changes since the previous release.
+          changes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
+            -f tag_name="$tag" -f target_commitish="$GITHUB_SHA" --jq .body || true)
+          if [[ -n "$changes" ]]; then
+            printf '\n%s\n' "$changes" >> "$notes"
+          fi
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            if [[ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft --jq .isDraft)" != true ]]; then
+              echo 'This tag already has a published release.'
+              exit 1
+            fi
+            # A draft made by hand: refresh it and publish it.
+            gh release upload "$tag" --repo "$GITHUB_REPOSITORY" --clobber dist/*
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --notes-file "$notes" --target "$GITHUB_SHA" --draft=false --latest
+          else
+            # Creates the tag on the built commit when it does not exist yet.
+            gh release create "$tag" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+              --title "Portable Authenticator $tag" --notes-file "$notes" --latest
+          fi

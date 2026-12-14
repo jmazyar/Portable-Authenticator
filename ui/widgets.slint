@@ -1,0 +1,552 @@
+import { Theme, Icons } from "theme.slint";
+
+export component Icon inherits Path {
+    in property <color> color: Theme.text;
+    in property <bool> filled;
+    width: 20px;
+    height: 20px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: filled ? transparent : color;
+    fill: filled ? color : transparent;
+    stroke-width: 1.8px;
+    stroke-line-cap: round;
+}
+
+export component Surface inherits Rectangle {
+    background: Theme.panel;
+    border-color: Theme.border;
+    border-width: 1px;
+    border-radius: 18px;
+}
+
+export component Brand inherits HorizontalLayout {
+    spacing: 9px;
+    alignment: center;
+    Image {
+        source: @image-url("../assets/app_icon.png");
+        width: 44px;
+        height: 44px;
+        accessible-role: none;
+    }
+
+    Text {
+        text: "Portable\nAuthenticator";
+        font-size: 16px;
+        font-weight: 700;
+        color: Theme.text;
+        vertical-alignment: center;
+    }
+}
+
+// Three pulsing dots, shown while work is in progress.
+export component Dots inherits HorizontalLayout {
+    in property <color> dot-color: Theme.accent;
+    spacing: 6px;
+    alignment: center;
+    for i in 3: Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: 8px;
+        height: 8px;
+        border-radius: 4px;
+        background: root.dot-color;
+        opacity: 0.25 + 0.75 * Math.abs(Math.sin(animation-tick() / 3ms * 1deg - i * 50deg));
+    }
+}
+
+export component FilledButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> busy;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 44px;
+    border-radius: 12px;
+    background: !enabled ? Theme.border : touch.pressed ? Theme.accent.darker(10%) : touch.has-hover ? Theme.accent.brighter(5%) : Theme.accent;
+    HorizontalLayout {
+        padding-left: 20px;
+        padding-right: 20px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "" && !root.busy: Icon {
+            y: (parent.height - self.height) / 2;
+            commands: root.icon;
+            color: root.enabled ? Theme.on-accent : Theme.disabled;
+        }
+        if root.busy: Dots {
+            dot-color: Theme.on-accent;
+        }
+        if !root.busy: Text {
+            text: root.text;
+            color: root.enabled ? Theme.on-accent : Theme.disabled;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled && !root.busy;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component OutlineButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 44px;
+    border-radius: 12px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: enabled && touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 18px;
+        padding-right: 18px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            commands: root.icon;
+            color: root.enabled ? Theme.accent : Theme.disabled;
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? Theme.accent : Theme.disabled;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component TextButton inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <color> tint: Theme.accent;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    accessible-action-default => { clicked(); }
+    height: 40px;
+    border-radius: 10px;
+    background: enabled && touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 8px;
+        alignment: center;
+        if root.icon != "": Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            commands: root.icon;
+            color: root.enabled ? root.tint : Theme.disabled;
+        }
+        Text {
+            text: root.text;
+            color: root.enabled ? root.tint : Theme.disabled;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> enabled: true;
+    in property <bool> tonal;
+    in property <length> size: 40px;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: label;
+    accessible-action-default => { clicked(); }
+    width: size;
+    height: size;
+    border-radius: size / 2;
+    background: tonal ? (enabled && touch.has-hover ? Theme.tonal.brighter(15%) : Theme.tonal) : (enabled && touch.has-hover ? Theme.hover : transparent);
+    Icon {
+        width: 19px;
+        height: 19px;
+        commands: root.icon;
+        color: !root.enabled ? Theme.disabled : root.tonal ? Theme.accent : Theme.text;
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A text field with a label that moves above the text when it has focus or content.
+export component Field inherits Rectangle {
+    in property <string> label;
+    in property <bool> password;
+    in property <bool> enabled: true;
+    in property <bool> autofocus;
+    in property <bool> mono;
+    in-out property <string> text <=> input.text;
+    callback accepted();
+    callback edited();
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: label;
+    height: 54px;
+    border-radius: 12px;
+    background: Theme.background;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.field-border;
+    private property <bool> raised: input.has-focus || input.text != "";
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Text {
+        x: 15px;
+        y: root.raised ? 7px : (parent.height - self.height) / 2;
+        text: root.label;
+        font-size: root.raised ? 11px : 15px;
+        color: input.has-focus ? Theme.accent : Theme.muted;
+        animate y, font-size { duration: 120ms; }
+    }
+
+    input := TextInput {
+        accessible-role: none;
+        x: 15px;
+        y: 24px;
+        width: parent.width - 30px;
+        height: 22px;
+        enabled: root.enabled;
+        font-size: 15px;
+        font-family: root.mono ? "monospace" : "";
+        color: Theme.text;
+        selection-background-color: Theme.accent.with-alpha(40%);
+        selection-foreground-color: Theme.text;
+        input-type: root.password ? InputType.password : InputType.text;
+        single-line: true;
+        accepted => {
+            root.accepted();
+        }
+        edited => {
+            root.edited();
+        }
+    }
+
+    public function focus-input() {
+        input.focus();
+    }
+
+    init => {
+        if (root.autofocus) {
+            input.focus();
+        }
+    }
+}
+
+export component SearchField inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    callback edited();
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: placeholder;
+    height: 48px;
+    border-radius: 12px;
+    background: Theme.background;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.field-border;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Icon {
+        x: 15px;
+        commands: Icons.search;
+        color: Theme.muted;
+    }
+
+    Text {
+        x: 48px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: 15px;
+        vertical-alignment: center;
+    }
+
+    input := TextInput {
+        accessible-role: none;
+        x: 48px;
+        width: parent.width - 96px;
+        height: 22px;
+        font-size: 15px;
+        color: Theme.text;
+        selection-background-color: Theme.accent.with-alpha(40%);
+        selection-foreground-color: Theme.text;
+        single-line: true;
+        edited => {
+            root.edited();
+        }
+    }
+
+    if input.text != "": IconButton {
+        x: parent.width - self.width - 6px;
+        size: 36px;
+        icon: Icons.close;
+        label: "Clear search";
+        clicked => {
+            input.text = "";
+            root.edited();
+            input.focus();
+        }
+    }
+}
+
+// A row of mutually exclusive choices.
+export component Segmented inherits HorizontalLayout {
+    in property <[string]> options;
+    in-out property <int> selected;
+    spacing: 6px;
+    for option[i] in options: Rectangle {
+        height: 38px;
+        horizontal-stretch: 1;
+        border-radius: 10px;
+        border-width: 1px;
+        border-color: i == root.selected ? Theme.accent : Theme.border;
+        background: i == root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+        accessible-role: button;
+        accessible-label: option;
+        accessible-checked: i == root.selected;
+        Text {
+            text: option;
+            color: i == root.selected ? Theme.accent : Theme.muted;
+            font-weight: i == root.selected ? 700 : 500;
+            font-size: 13px;
+        }
+
+        touch := TouchArea {
+            mouse-cursor: pointer;
+            clicked => {
+                root.selected = i;
+            }
+        }
+    }
+}
+
+export component MenuItem inherits Rectangle {
+    in property <string> text;
+    in property <string> icon;
+    in property <bool> enabled: true;
+    in property <bool> danger;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: text;
+    height: 40px;
+    border-radius: 8px;
+    background: enabled && touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            width: 18px;
+            height: 18px;
+            commands: root.icon;
+            color: !root.enabled ? Theme.disabled : root.danger ? Theme.warning : Theme.muted;
+        }
+
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: !root.enabled ? Theme.disabled : root.danger ? Theme.warning : Theme.text;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component SettingRow inherits Rectangle {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> enabled: true;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: title;
+    accessible-description: subtitle;
+    accessible-action-default => { clicked(); }
+    min-height: 66px;
+    border-radius: 12px;
+    background: enabled && touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 11px;
+        padding-bottom: 11px;
+        spacing: 16px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            commands: root.icon;
+            color: root.enabled ? Theme.accent : Theme.disabled;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.title;
+                font-size: 15px;
+                color: root.enabled ? Theme.text : Theme.disabled;
+            }
+
+            Text {
+                text: root.subtitle;
+                font-size: 13px;
+                color: root.enabled ? Theme.muted : Theme.disabled;
+                wrap: word-wrap;
+            }
+        }
+
+        Icon {
+            y: (parent.height - self.height) / 2;
+            commands: Icons.chevron-right;
+            color: root.enabled ? Theme.muted : Theme.disabled;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: self.enabled ? pointer : default;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.border;
+}
+
+// A multi-line text box for pasting text.
+export component TextBox inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    forward-focus: input;
+    accessible-role: text-input;
+    accessible-label: placeholder;
+    height: 92px;
+    border-radius: 12px;
+    background: Theme.background;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.field-border;
+    clip: true;
+
+    TouchArea {
+        mouse-cursor: MouseCursor.text;
+        clicked => {
+            input.focus();
+        }
+    }
+
+    Text {
+        x: 15px;
+        y: 12px;
+        width: parent.width - 30px;
+        visible: input.text == "";
+        text: root.placeholder;
+        color: Theme.muted;
+        font-size: 14px;
+        wrap: word-wrap;
+    }
+
+    input := TextInput {
+        accessible-role: none;
+        x: 15px;
+        y: 12px;
+        width: parent.width - 30px;
+        height: parent.height - 24px;
+        font-size: 14px;
+        font-family: "monospace";
+        color: Theme.text;
+        selection-background-color: Theme.accent.with-alpha(40%);
+        selection-foreground-color: Theme.text;
+        single-line: false;
+        wrap: word-wrap;
+    }
+}
+
+export component Checkbox inherits Rectangle {
+    in property <bool> checked;
+    in property <string> label;
+    callback toggled();
+    accessible-role: checkbox;
+    accessible-label: label;
+    accessible-checked: checked;
+    accessible-action-default => { toggled(); }
+    width: 22px;
+    height: 22px;
+    border-radius: 6px;
+    border-width: checked ? 0px : 1.5px;
+    border-color: touch.has-hover ? Theme.accent : Theme.field-border;
+    background: checked ? Theme.accent : transparent;
+    if root.checked: Icon {
+        width: 16px;
+        height: 16px;
+        commands: Icons.check;
+        color: Theme.on-accent;
+        stroke-width: 2.4px;
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.toggled();
+        }
+    }
+}

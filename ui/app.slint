@@ -1,0 +1,1454 @@
+import { Theme, Icons } from "theme.slint";
+import { Brand, Checkbox, Divider, Dots, Field, FilledButton, Icon, IconButton, MenuItem, OutlineButton, SearchField, Segmented, SettingRow, Surface, TextBox, TextButton } from "widgets.slint";
+
+export enum Screen { entry, workspace }
+export enum Page { accounts, favorites, settings }
+export enum DialogKind { none, account, confirm, password, recovery }
+export enum PasswordMode { set, change, remove, backup }
+
+export struct AccountRow {
+    id: string,
+    title: string,
+    subtitle: string,
+    initial: string,
+    code: string,
+    timed: bool,
+    period: int,
+    remaining: int,
+    counter: string,
+    favorite: bool,
+    tone: int,
+    recovery-count: int,
+    can-up: bool,
+    can-down: bool,
+}
+
+export struct RecoveryRow {
+    code: string,
+    used: bool,
+}
+
+component Heading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    spacing: 5px;
+    Text {
+        text: root.title;
+        font-size: 34px;
+        font-weight: 700;
+        letter-spacing: -1px;
+        color: Theme.text;
+    }
+
+    Text {
+        text: root.subtitle;
+        color: Theme.muted;
+    }
+}
+
+component AccountCard inherits Surface {
+    in property <AccountRow> account;
+    in property <bool> enabled;
+    callback copy();
+    callback action(string);
+    private property <int> remaining: root.account.remaining;
+    private property <color> tone: Theme.avatars[Math.mod(root.account.tone, Theme.avatars.length)];
+    private property <color> progress: remaining <= 5 ? Theme.warning : tone;
+    accessible-role: groupbox;
+    accessible-label: root.account.title;
+
+    VerticalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        padding-top: 14px;
+        padding-bottom: 15px;
+        HorizontalLayout {
+            height: 42px;
+            spacing: 11px;
+            Rectangle {
+                width: 42px;
+                border-radius: 12px;
+                background: root.tone.with-alpha(13%);
+                Text {
+                    text: root.account.initial;
+                    color: root.tone;
+                    font-size: 19px;
+                    font-weight: 700;
+                }
+            }
+
+            VerticalLayout {
+                alignment: center;
+                horizontal-stretch: 1;
+                Text {
+                    text: root.account.title;
+                    font-size: 15px;
+                    font-weight: 700;
+                    color: Theme.text;
+                    overflow: elide;
+                }
+
+                Text {
+                    text: root.account.subtitle;
+                    font-size: 12px;
+                    color: Theme.muted;
+                    overflow: elide;
+                }
+            }
+
+            if root.account.favorite: Icon {
+                y: (parent.height - self.height) / 2;
+                width: 18px;
+                height: 18px;
+                commands: Icons.star;
+                filled: true;
+                color: Theme.accent;
+                accessible-role: image;
+                accessible-label: "Favorite";
+            }
+            menu-button := IconButton {
+                y: (parent.height - self.height) / 2;
+                icon: Icons.more;
+                label: "Manage " + root.account.title;
+                enabled: root.enabled;
+                clicked => {
+                    menu.show();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 16px;
+        }
+
+        HorizontalLayout {
+            height: 44px;
+            spacing: 8px;
+            if root.account.timed: Text {
+                text: root.account.code;
+                font-size: 32px;
+                font-weight: 700;
+                letter-spacing: 2px;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+                accessible-label: "Code " + root.account.code;
+            }
+            if root.account.timed: Text {
+                text: root.remaining + "s";
+                color: root.progress;
+                vertical-alignment: center;
+            }
+            if !root.account.timed: Text {
+                text: "Counter " + root.account.counter;
+                font-size: 16px;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            IconButton {
+                y: (parent.height - self.height) / 2;
+                tonal: true;
+                icon: root.account.timed ? Icons.copy : Icons.refresh;
+                label: root.account.timed ? "Copy code" : "Generate and copy next code";
+                enabled: root.enabled;
+                clicked => {
+                    root.copy();
+                }
+            }
+        }
+
+        Rectangle {
+            height: 10px;
+        }
+
+        Rectangle {
+            height: 3px;
+            border-radius: 1.5px;
+            background: root.account.timed ? Theme.border : transparent;
+            if root.account.timed: Rectangle {
+                x: 0;
+                width: parent.width * root.remaining / root.account.period;
+                border-radius: 1.5px;
+                background: root.progress;
+            }
+        }
+    }
+
+    menu := PopupWindow {
+        x: root.width - 222px;
+        y: 54px;
+        width: 210px;
+        Surface {
+            background: Theme.raised;
+            border-radius: 12px;
+            drop-shadow-blur: 18px;
+            drop-shadow-color: #00000080;
+            VerticalLayout {
+                padding: 6px;
+                spacing: 2px;
+                MenuItem {
+                    text: "Edit account";
+                    icon: Icons.edit;
+                    clicked => {
+                        root.action("edit");
+                    }
+                }
+
+                MenuItem {
+                    text: root.account.recovery-count > 0 ? "Recovery codes (" + root.account.recovery-count + ")" : "Recovery codes";
+                    icon: Icons.life-ring;
+                    clicked => {
+                        root.action("recovery");
+                    }
+                }
+
+                MenuItem {
+                    text: root.account.favorite ? "Remove from favorites" : "Add to favorites";
+                    icon: Icons.star;
+                    clicked => {
+                        root.action("favorite");
+                    }
+                }
+
+                MenuItem {
+                    text: "Move up";
+                    icon: Icons.arrow-up;
+                    enabled: root.account.can-up;
+                    clicked => {
+                        root.action("up");
+                    }
+                }
+
+                MenuItem {
+                    text: "Move down";
+                    icon: Icons.arrow-down;
+                    enabled: root.account.can-down;
+                    clicked => {
+                        root.action("down");
+                    }
+                }
+
+                MenuItem {
+                    text: "Remove account";
+                    icon: Icons.trash;
+                    danger: true;
+                    clicked => {
+                        root.action("remove");
+                    }
+                }
+            }
+        }
+    }
+}
+
+component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: selected;
+    accessible-action-default => { clicked(); }
+    height: 46px;
+    border-radius: 10px;
+    background: selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 13px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            commands: root.icon;
+            color: root.selected ? Theme.accent : Theme.muted;
+        }
+
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: root.selected ? Theme.accent : Theme.muted;
+            font-weight: root.selected ? 700 : 500;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component BottomNavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: selected;
+    accessible-action-default => { clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Rectangle {
+            height: 32px;
+            Rectangle {
+                width: 64px;
+                border-radius: 16px;
+                background: root.selected ? Theme.selected : transparent;
+                Icon {
+                    commands: root.icon;
+                    color: root.selected ? Theme.accent : Theme.muted;
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            horizontal-alignment: center;
+            font-size: 12px;
+            font-weight: root.selected ? 700 : 500;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Portable Authenticator";
+    icon: @image-url("../assets/app_icon.png");
+    preferred-width: 1040px;
+    preferred-height: 720px;
+    min-width: 360px;
+    min-height: 480px;
+    background: Theme.background;
+    default-font-size: 14px;
+
+    in property <Screen> screen: Screen.entry;
+    in property <bool> busy;
+
+    // Lock screen.
+    in property <bool> vault-exists;
+    in property <string> startup-error;
+    in property <string> entry-error;
+
+    // Workspace.
+    in property <bool> protected: true;
+    in-out property <Page> page: Page.accounts;
+    in-out property <string> query;
+    in property <[AccountRow]> accounts;
+    in property <int> account-count;
+    in property <string> vault-path;
+
+    // Dialogs.
+    in-out property <DialogKind> dialog: DialogKind.none;
+    in property <bool> dialog-busy;
+    in property <string> dialog-error;
+    in property <string> confirm-title;
+    in property <string> confirm-detail;
+    in property <string> confirm-action;
+    in property <PasswordMode> password-mode;
+    in property <bool> account-editing;
+    in-out property <string> account-key;
+    in-out property <string> account-name;
+    in-out property <string> account-issuer;
+    in-out property <bool> account-advanced;
+    in-out property <int> account-kind;
+    in-out property <int> account-algorithm;
+    in-out property <int> account-digits;
+    in-out property <string> account-period;
+    in-out property <string> account-counter;
+
+    in property <string> recovery-account;
+    in property <[RecoveryRow]> recovery-codes;
+    in-out property <string> recovery-input;
+    in property <string> recovery-status;
+
+    // Notices.
+    in property <string> notice;
+    in property <bool> notice-shown;
+
+    callback submit-password(string, string);
+    callback continue-without-password();
+    callback choose-folder();
+    callback retry();
+    callback search-changed();
+    callback page-changed();
+    callback add-account();
+    callback copy-code(string);
+    callback account-action(string, string);
+    callback save-account();
+    callback read-qr-image();
+    callback import-links();
+    callback import-backup();
+    callback save-backup();
+    callback export-links();
+    callback open-password(PasswordMode);
+    callback submit-dialog-password(string, string, string);
+    callback recovery-add();
+    callback recovery-import();
+    callback recovery-save();
+    callback recovery-copy(int);
+    callback recovery-toggle(int);
+    callback recovery-delete(int);
+    callback confirm-accepted();
+    callback dialog-cancelled();
+    callback lock();
+
+    private property <bool> wide: root.width >= 820px;
+    private property <bool> asks-current: root.password-mode != PasswordMode.set;
+    private property <bool> asks-new: root.password-mode == PasswordMode.set || root.password-mode == PasswordMode.change;
+
+    function go(page: Page) {
+        root.page = page;
+        root.page-changed();
+    }
+
+    function cancel-dialog() {
+        if (!root.dialog-busy) {
+            root.dialog-cancelled();
+        }
+    }
+
+    if root.screen != Screen.workspace: Flickable {
+        content-height: max(self.height, entry.preferred-height);
+        entry := VerticalLayout {
+            alignment: center;
+            padding: 24px;
+            HorizontalLayout {
+                alignment: center;
+                VerticalLayout {
+                    width: min(450px, root.width - 48px);
+                    spacing: 32px;
+                    Brand { }
+                    Surface {
+                        VerticalLayout {
+                            padding: 28px;
+                            spacing: 0px;
+                            Icon {
+                                width: 36px;
+                                height: 36px;
+                                x: (parent.width - self.width) / 2;
+                                commands: root.vault-exists ? Icons.lock : Icons.shield;
+                                color: Theme.accent;
+                            }
+
+                            Rectangle {
+                                height: 18px;
+                            }
+
+                            Text {
+                                text: root.vault-exists ? "Unlock your vault" : "Create your vault";
+                                horizontal-alignment: center;
+                                font-size: 28px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+
+                            Rectangle {
+                                height: 10px;
+                            }
+
+                            Text {
+                                text: root.startup-error != "" ? root.startup-error : root.vault-exists ? "Enter your vault password to access your codes." : "Keep your two-factor codes in an encrypted vault on this device.";
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                                color: Theme.muted;
+                            }
+
+                            Rectangle {
+                                height: 24px;
+                            }
+
+                            if root.startup-error != "": OutlineButton {
+                                text: "Try again";
+                                enabled: !root.busy;
+                                clicked => {
+                                    root.retry();
+                                }
+                            }
+                            if root.startup-error == "": VerticalLayout {
+                                spacing: 0px;
+                                password := Field {
+                                    label: "Vault password";
+                                    password: true;
+                                    autofocus: true;
+                                    enabled: !root.busy;
+                                    accepted => {
+                                        if (root.vault-exists) {
+                                            root.submit-password(password.text, "");
+                                        } else {
+                                            confirm.focus-input();
+                                        }
+                                    }
+                                }
+
+                                VerticalLayout {
+                                    visible: !root.vault-exists;
+                                    height: root.vault-exists ? 0px : 66px;
+                                    padding-top: 12px;
+                                    confirm := Field {
+                                        label: "Confirm password";
+                                        password: true;
+                                        enabled: !root.busy;
+                                        accepted => {
+                                            root.submit-password(password.text, confirm.text);
+                                        }
+                                    }
+                                }
+
+                                if root.entry-error != "": VerticalLayout {
+                                    padding-top: 12px;
+                                    Text {
+                                        text: root.entry-error;
+                                        color: Theme.error;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 18px;
+                                }
+
+                                FilledButton {
+                                    text: root.vault-exists ? "Unlock vault" : "Create vault";
+                                    busy: root.busy;
+                                    clicked => {
+                                        root.submit-password(password.text, root.vault-exists ? "" : confirm.text);
+                                    }
+                                }
+
+                                if !root.vault-exists: VerticalLayout {
+                                    padding-top: 8px;
+                                    TextButton {
+                                        text: "Continue without password";
+                                        enabled: !root.busy;
+                                        clicked => {
+                                            root.continue-without-password();
+                                        }
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                padding-top: 8px;
+                                TextButton {
+                                    text: "Choose vault folder";
+                                    icon: Icons.folder;
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.choose-folder();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.screen == Screen.workspace: HorizontalLayout {
+        if root.wide: Rectangle {
+            width: 234px;
+            background: Theme.sidebar;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.border;
+            }
+
+            VerticalLayout {
+                padding-left: 17px;
+                padding-right: 17px;
+                padding-top: 26px;
+                padding-bottom: 18px;
+                spacing: 5px;
+                HorizontalLayout {
+                    alignment: start;
+                    padding-left: 7px;
+                    Brand { }
+                }
+
+                Rectangle {
+                    height: 33px;
+                }
+
+                NavItem {
+                    icon: Icons.grid;
+                    text: "All accounts";
+                    selected: root.page == Page.accounts;
+                    clicked => {
+                        root.go(Page.accounts);
+                    }
+                }
+
+                NavItem {
+                    icon: Icons.star;
+                    text: "Favorites";
+                    selected: root.page == Page.favorites;
+                    clicked => {
+                        root.go(Page.favorites);
+                    }
+                }
+
+                NavItem {
+                    icon: Icons.settings;
+                    text: "Vault settings";
+                    selected: root.page == Page.settings;
+                    clicked => {
+                        root.go(Page.settings);
+                    }
+                }
+
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+
+                if root.protected: VerticalLayout {
+                    spacing: 13px;
+                    Divider { }
+                    OutlineButton {
+                        text: "Lock vault";
+                        icon: Icons.lock;
+                        enabled: !root.busy;
+                        clicked => {
+                            root.lock();
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            content := Flickable {
+                vertical-stretch: 1;
+                private property <length> page-padding: self.width >= 700px ? 36px : 20px;
+                private property <length> inner-width: min(1060px, self.width - 2 * self.page-padding);
+                private property <int> columns: self.inner-width >= 700px ? 2 : 1;
+                private property <length> gap: 14px;
+                private property <length> card-width: (self.inner-width - (self.columns - 1) * self.gap) / self.columns;
+                private property <length> card-height: 146px;
+                content-height: max(self.height, page-layout.preferred-height);
+
+                page-layout := VerticalLayout {
+                    alignment: start;
+                    x: (parent.width - content.inner-width) / 2;
+                    width: content.inner-width;
+                    padding-top: 30px;
+                    padding-bottom: 28px;
+                    spacing: 0px;
+
+                    if root.page != Page.settings: VerticalLayout {
+                        spacing: 0px;
+                        HorizontalLayout {
+                            spacing: 20px;
+                            Heading {
+                                horizontal-stretch: 1;
+                                title: root.page == Page.favorites ? "Favorites" : "All accounts";
+                                subtitle: root.accounts.length + (root.accounts.length == 1 ? " account" : " accounts");
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                FilledButton {
+                                    text: "Add account";
+                                    icon: Icons.plus;
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.add-account();
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 26px;
+                        }
+
+                        SearchField {
+                            placeholder: "Search by account or issuer";
+                            text <=> root.query;
+                            edited => {
+                                root.search-changed();
+                            }
+                        }
+
+                        Rectangle {
+                            height: 18px;
+                        }
+
+                        if root.accounts.length == 0: Surface {
+                            VerticalLayout {
+                                padding-left: 24px;
+                                padding-right: 24px;
+                                padding-top: 46px;
+                                padding-bottom: 46px;
+                                spacing: 0px;
+                                HorizontalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 62px;
+                                        height: 62px;
+                                        border-radius: 18px;
+                                        background: Theme.selected;
+                                        Icon {
+                                            width: 30px;
+                                            height: 30px;
+                                            commands: root.query != "" ? Icons.search : root.page == Page.favorites ? Icons.star : Icons.key;
+                                            color: Theme.accent;
+                                        }
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 18px;
+                                }
+
+                                Text {
+                                    text: root.query != "" ? "No matching accounts" : root.page == Page.favorites ? "No favorites yet" : "Add your first account";
+                                    horizontal-alignment: center;
+                                    font-size: 21px;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                }
+
+                                Rectangle {
+                                    height: 8px;
+                                }
+
+                                Text {
+                                    text: root.query != "" ? "Try another account name or issuer." : root.page == Page.favorites ? "Star an account to find it here." : "Use a setup key, link, or QR image.";
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                    color: Theme.muted;
+                                }
+
+                                if root.page == Page.accounts && root.query == "": HorizontalLayout {
+                                    alignment: center;
+                                    padding-top: 18px;
+                                    OutlineButton {
+                                        text: "Import setup links";
+                                        icon: Icons.upload;
+                                        enabled: !root.busy;
+                                        clicked => {
+                                            root.import-links();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if root.accounts.length > 0: Rectangle {
+                            height: Math.ceil(root.accounts.length / content.columns) * (content.card-height + content.gap) - content.gap;
+                            for row[i] in root.accounts: AccountCard {
+                                x: Math.mod(i, content.columns) * (content.card-width + content.gap);
+                                y: Math.floor(i / content.columns) * (content.card-height + content.gap);
+                                width: content.card-width;
+                                height: content.card-height;
+                                account: row;
+                                enabled: !root.busy;
+                                copy => {
+                                    root.copy-code(row.id);
+                                }
+                                action(name) => {
+                                    root.account-action(row.id, name);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.page == Page.settings: VerticalLayout {
+                        spacing: 0px;
+                        Heading {
+                            title: "Vault settings";
+                            subtitle: "Back up and protect your accounts";
+                        }
+
+                        Rectangle {
+                            height: 26px;
+                        }
+
+                        Surface {
+                            VerticalLayout {
+                                padding: 6px;
+                                spacing: 0px;
+                                SettingRow {
+                                    icon: Icons.upload;
+                                    title: "Import setup links";
+                                    subtitle: "Add accounts from a text file.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.import-links();
+                                    }
+                                }
+
+                                Divider { }
+
+                                SettingRow {
+                                    icon: Icons.restore;
+                                    title: "Import encrypted backup";
+                                    subtitle: "Add accounts from a vault backup.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.import-backup();
+                                    }
+                                }
+
+                                Divider { }
+
+                                SettingRow {
+                                    icon: Icons.archive;
+                                    title: "Save encrypted backup";
+                                    subtitle: root.protected ? "Copy the vault file. Your current password opens the copy." : "Copy the vault file. The copy opens without a password.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.save-backup();
+                                    }
+                                }
+
+                                Divider { }
+
+                                SettingRow {
+                                    icon: Icons.download;
+                                    title: "Export setup links";
+                                    subtitle: "Create an unencrypted text file for moving to another authenticator.";
+                                    enabled: !root.busy && root.account-count > 0;
+                                    clicked => {
+                                        root.export-links();
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 18px;
+                        }
+
+                        Surface {
+                            VerticalLayout {
+                                padding: 6px;
+                                spacing: 0px;
+                                if root.protected: SettingRow {
+                                    icon: Icons.key;
+                                    title: "Change vault password";
+                                    subtitle: "Protect this vault with a new password.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.open-password(PasswordMode.change);
+                                    }
+                                }
+                                if root.protected: Divider { }
+                                if root.protected: SettingRow {
+                                    icon: Icons.unlock;
+                                    title: "Remove vault password";
+                                    subtitle: "Open your codes without a password.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.open-password(PasswordMode.remove);
+                                    }
+                                }
+                                if root.protected: Divider { }
+                                if root.protected: SettingRow {
+                                    icon: Icons.lock;
+                                    title: "Lock vault";
+                                    subtitle: "Hide your codes and require your password.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.lock();
+                                    }
+                                }
+                                if !root.protected: SettingRow {
+                                    icon: Icons.key;
+                                    title: "Set vault password";
+                                    subtitle: "This vault opens without a password. Add one to protect your codes.";
+                                    enabled: !root.busy;
+                                    clicked => {
+                                        root.open-password(PasswordMode.set);
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle {
+                            height: 18px;
+                        }
+
+                        Surface {
+                            HorizontalLayout {
+                                padding: 20px;
+                                spacing: 18px;
+                                Icon {
+                                    commands: Icons.folder;
+                                    color: Theme.accent;
+                                }
+
+                                VerticalLayout {
+                                    spacing: 4px;
+                                    Text {
+                                        text: "Vault file";
+                                        font-size: 15px;
+                                        color: Theme.text;
+                                    }
+
+                                    TextInput {
+                                        text: root.vault-path;
+                                        read-only: true;
+                                        single-line: false;
+                                        wrap: char-wrap;
+                                        font-size: 13px;
+                                        color: Theme.muted;
+                                        selection-background-color: Theme.accent.with-alpha(40%);
+                                        selection-foreground-color: Theme.text;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if !root.wide: Rectangle {
+                height: 80px;
+                background: Theme.panel;
+                Rectangle {
+                    y: 0;
+                    height: 1px;
+                    background: Theme.border;
+                }
+
+                HorizontalLayout {
+                    BottomNavItem {
+                        icon: Icons.grid;
+                        text: "Accounts";
+                        selected: root.page == Page.accounts;
+                        clicked => {
+                            root.go(Page.accounts);
+                        }
+                    }
+
+                    BottomNavItem {
+                        icon: Icons.star;
+                        text: "Favorites";
+                        selected: root.page == Page.favorites;
+                        clicked => {
+                            root.go(Page.favorites);
+                        }
+                    }
+
+                    BottomNavItem {
+                        icon: Icons.settings;
+                        text: "Vault";
+                        selected: root.page == Page.settings;
+                        clicked => {
+                            root.go(Page.settings);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Notice, like a snackbar.
+    Rectangle {
+        x: root.wide && root.screen == Screen.workspace ? 254px : 16px;
+        y: root.height - self.height - (root.screen == Screen.workspace && !root.wide ? 94px : 16px) + (root.notice-shown ? 0px : 12px);
+        width: min(560px, root.width - self.x - 20px);
+        height: notice-text.preferred-height + 28px;
+        opacity: root.notice-shown ? 1 : 0;
+        visible: self.opacity > 0;
+        border-radius: 12px;
+        background: Theme.tonal;
+        drop-shadow-blur: 16px;
+        drop-shadow-color: #00000070;
+        animate opacity, y { duration: 160ms; }
+        notice-text := Text {
+            x: 16px;
+            width: parent.width - 32px;
+            text: root.notice;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.dialog != DialogKind.none: FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.cancel-dialog();
+                return accept;
+            }
+            return reject;
+        }
+
+        Rectangle {
+            background: #000000a0;
+            TouchArea { }
+        }
+
+        Flickable {
+            content-height: max(self.height, dialog-box.height + 32px);
+            dialog-box := Surface {
+                x: (parent.width - self.width) / 2;
+                y: max(16px, (root.height - self.height) / 2);
+                width: min(root.dialog == DialogKind.account || root.dialog == DialogKind.recovery ? 470px : 430px, root.width - 32px);
+                height: dialog-layout.preferred-height;
+                background: Theme.raised;
+                border-radius: 22px;
+                drop-shadow-blur: 30px;
+                drop-shadow-color: #00000090;
+
+                dialog-layout := VerticalLayout {
+                    padding: 24px;
+                    spacing: 14px;
+
+                    if root.dialog == DialogKind.confirm: VerticalLayout {
+                        spacing: 14px;
+                        Text {
+                            text: root.confirm-title;
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+
+                        Text {
+                            text: root.confirm-detail;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            padding-top: 8px;
+                            TextButton {
+                                text: "Cancel";
+                                clicked => {
+                                    root.cancel-dialog();
+                                }
+                            }
+
+                            FilledButton {
+                                text: root.confirm-action;
+                                busy: root.dialog-busy;
+                                clicked => {
+                                    root.confirm-accepted();
+                                }
+                            }
+                        }
+                    }
+
+                    if root.dialog == DialogKind.password: VerticalLayout {
+                        spacing: 0px;
+                        Text {
+                            text: root.password-mode == PasswordMode.set ? "Set vault password" : root.password-mode == PasswordMode.change ? "Change vault password" : root.password-mode == PasswordMode.remove ? "Remove vault password?" : "Open encrypted backup";
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Theme.text;
+                            wrap: word-wrap;
+                        }
+
+                        if root.password-mode == PasswordMode.remove: VerticalLayout {
+                            padding-top: 12px;
+                            Text {
+                                text: "Your codes will open without a password. Anyone who can use this device or copy the vault file can see them. Backups you save afterwards also open without a password.";
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                        }
+                        Rectangle {
+                            height: 4px;
+                        }
+
+                        VerticalLayout {
+                            visible: root.asks-current;
+                            height: root.asks-current ? 66px : 0px;
+                            padding-top: 12px;
+                            current := Field {
+                                label: root.password-mode == PasswordMode.change ? "Current password" : root.password-mode == PasswordMode.backup ? "Backup password" : "Vault password";
+                                password: true;
+                                autofocus: root.asks-current;
+                                enabled: !root.dialog-busy;
+                                accepted => {
+                                    if (root.asks-new) {
+                                        new-password.focus-input();
+                                    } else {
+                                        root.submit-dialog-password(current.text, "", "");
+                                    }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            visible: root.asks-new;
+                            height: root.asks-new ? 132px : 0px;
+                            padding-top: 12px;
+                            spacing: 12px;
+                            new-password := Field {
+                                label: root.password-mode == PasswordMode.change ? "New password" : "Vault password";
+                                password: true;
+                                autofocus: !root.asks-current;
+                                enabled: !root.dialog-busy;
+                                accepted => {
+                                    confirm-password.focus-input();
+                                }
+                            }
+
+                            confirm-password := Field {
+                                label: "Confirm password";
+                                password: true;
+                                enabled: !root.dialog-busy;
+                                accepted => {
+                                    root.submit-dialog-password(current.text, new-password.text, confirm-password.text);
+                                }
+                            }
+                        }
+
+                        if root.dialog-error != "": VerticalLayout {
+                            padding-top: 12px;
+                            Text {
+                                text: root.dialog-error;
+                                color: Theme.error;
+                                wrap: word-wrap;
+                            }
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            padding-top: 20px;
+                            TextButton {
+                                text: "Cancel";
+                                enabled: !root.dialog-busy;
+                                clicked => {
+                                    root.cancel-dialog();
+                                }
+                            }
+
+                            FilledButton {
+                                text: root.password-mode == PasswordMode.set ? "Set password" : root.password-mode == PasswordMode.change ? "Update password" : root.password-mode == PasswordMode.remove ? "Remove password" : "Import accounts";
+                                busy: root.dialog-busy;
+                                clicked => {
+                                    root.submit-dialog-password(current.text, new-password.text, confirm-password.text);
+                                }
+                            }
+                        }
+                    }
+
+                    if root.dialog == DialogKind.recovery: VerticalLayout {
+                        spacing: 12px;
+                        VerticalLayout {
+                            spacing: 4px;
+                            Text {
+                                text: "Recovery codes";
+                                font-size: 22px;
+                                font-weight: 700;
+                                color: Theme.text;
+                            }
+
+                            Text {
+                                text: root.recovery-account;
+                                color: Theme.muted;
+                                overflow: elide;
+                            }
+                        }
+
+                        Text {
+                            text: "Recovery codes let you sign in when you can't use this authenticator. Each code works once. They are stored encrypted in your vault.";
+                            color: Theme.muted;
+                            font-size: 13px;
+                            wrap: word-wrap;
+                        }
+
+                        if root.recovery-codes.length == 0: Rectangle {
+                            height: 52px;
+                            border-radius: 12px;
+                            background: Theme.background;
+                            Text {
+                                text: "No recovery codes saved yet.";
+                                color: Theme.muted;
+                            }
+                        }
+                        if root.recovery-codes.length > 0: Rectangle {
+                            height: min(root.recovery-codes.length * 44px, 220px) + 8px;
+                            border-radius: 12px;
+                            background: Theme.background;
+                            Flickable {
+                                x: 4px;
+                                y: 4px;
+                                width: parent.width - 8px;
+                                height: parent.height - 8px;
+                                content-height: root.recovery-codes.length * 44px;
+                                for code[i] in root.recovery-codes: Rectangle {
+                                    y: i * 44px;
+                                    height: 44px;
+                                    border-radius: 8px;
+                                    background: row-touch.has-hover ? Theme.hover : transparent;
+                                    row-touch := TouchArea { }
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 4px;
+                                        spacing: 12px;
+                                        alignment: stretch;
+                                        Checkbox {
+                                            y: (parent.height - self.height) / 2;
+                                            checked: code.used;
+                                            label: "Mark " + code.code + " as used";
+                                            toggled => {
+                                                root.recovery-toggle(i);
+                                            }
+                                        }
+
+                                        Text {
+                                            text: code.code;
+                                            font-family: "monospace";
+                                            font-size: 15px;
+                                            vertical-alignment: center;
+                                            horizontal-stretch: 1;
+                                            color: code.used ? Theme.disabled : Theme.text;
+                                            overflow: elide;
+                                        }
+
+                                        if code.used: Text {
+                                            text: "Used";
+                                            font-size: 12px;
+                                            color: Theme.disabled;
+                                            vertical-alignment: center;
+                                        }
+                                        IconButton {
+                                            y: (parent.height - self.height) / 2;
+                                            size: 34px;
+                                            icon: Icons.copy;
+                                            label: "Copy " + code.code;
+                                            clicked => {
+                                                root.recovery-copy(i);
+                                            }
+                                        }
+
+                                        IconButton {
+                                            y: (parent.height - self.height) / 2;
+                                            size: 34px;
+                                            icon: Icons.trash;
+                                            label: "Delete " + code.code;
+                                            clicked => {
+                                                root.recovery-delete(i);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        TextBox {
+                            placeholder: "Paste recovery codes here, one per line or separated by spaces.";
+                            text <=> root.recovery-input;
+                        }
+
+                        HorizontalLayout {
+                            spacing: 8px;
+                            TextButton {
+                                horizontal-stretch: 0;
+                                text: "Import file";
+                                icon: Icons.upload;
+                                clicked => {
+                                    root.recovery-import();
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+
+                            OutlineButton {
+                                horizontal-stretch: 0;
+                                text: "Add codes";
+                                icon: Icons.plus;
+                                enabled: root.recovery-input != "";
+                                clicked => {
+                                    root.recovery-add();
+                                }
+                            }
+                        }
+
+                        if root.dialog-error != "": Text {
+                            text: root.dialog-error;
+                            color: Theme.error;
+                            wrap: word-wrap;
+                        }
+                        if root.dialog-error == "" && root.recovery-status != "": Text {
+                            text: root.recovery-status;
+                            color: Theme.accent;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            padding-top: 4px;
+                            TextButton {
+                                horizontal-stretch: 0;
+                                text: "Save to file";
+                                icon: Icons.download;
+                                enabled: root.recovery-codes.length > 0;
+                                clicked => {
+                                    root.recovery-save();
+                                }
+                            }
+
+                            Rectangle {
+                                horizontal-stretch: 1;
+                            }
+
+                            FilledButton {
+                                text: "Done";
+                                clicked => {
+                                    root.cancel-dialog();
+                                }
+                            }
+                        }
+                    }
+
+                    if root.dialog == DialogKind.account: VerticalLayout {
+                        spacing: 14px;
+                        Text {
+                            text: root.account-editing ? "Edit account" : "Add an account";
+                            font-size: 22px;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+
+                        if !root.account-editing: OutlineButton {
+                            text: root.dialog-busy ? "Reading image…" : "Import QR image";
+                            icon: Icons.qr;
+                            enabled: !root.dialog-busy;
+                            clicked => {
+                                root.read-qr-image();
+                            }
+                        }
+                        if !root.account-editing: VerticalLayout {
+                            spacing: 6px;
+                            Field {
+                                label: "Setup key or link";
+                                mono: true;
+                                autofocus: true;
+                                text <=> root.account-key;
+                                accepted => {
+                                    root.save-account();
+                                }
+                            }
+
+                            Text {
+                                text: "Base32, otpauth or Google Authenticator export";
+                                font-size: 12px;
+                                color: Theme.muted;
+                            }
+                        }
+                        Field {
+                            label: root.account-editing ? "Account name" : "Account name (required for manual keys)";
+                            autofocus: root.account-editing;
+                            text <=> root.account-name;
+                            accepted => {
+                                root.save-account();
+                            }
+                        }
+
+                        Field {
+                            label: "Issuer (optional)";
+                            text <=> root.account-issuer;
+                            accepted => {
+                                root.save-account();
+                            }
+                        }
+
+                        if !root.account-editing: HorizontalLayout {
+                            alignment: start;
+                            TextButton {
+                                text: "Manual key settings";
+                                icon: root.account-advanced ? Icons.chevron-up : Icons.chevron-down;
+                                clicked => {
+                                    root.account-advanced = !root.account-advanced;
+                                }
+                            }
+                        }
+                        if !root.account-editing && root.account-advanced: VerticalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Type";
+                                font-size: 12px;
+                                color: Theme.muted;
+                            }
+
+                            Segmented {
+                                options: ["Time-based (TOTP)", "Counter-based (HOTP)"];
+                                selected <=> root.account-kind;
+                            }
+
+                            Text {
+                                text: "Algorithm";
+                                font-size: 12px;
+                                color: Theme.muted;
+                            }
+
+                            Segmented {
+                                options: ["SHA1", "SHA256", "SHA512"];
+                                selected <=> root.account-algorithm;
+                            }
+
+                            Text {
+                                text: "Digits";
+                                font-size: 12px;
+                                color: Theme.muted;
+                            }
+
+                            Segmented {
+                                options: ["6", "7", "8", "9"];
+                                selected <=> root.account-digits;
+                            }
+
+                            Rectangle {
+                                height: 4px;
+                            }
+
+                            if root.account-kind == 0: Field {
+                                label: "Period (seconds)";
+                                text <=> root.account-period;
+                            }
+                            if root.account-kind == 1: Field {
+                                label: "Starting counter";
+                                text <=> root.account-counter;
+                            }
+                        }
+                        if root.dialog-error != "": Text {
+                            text: root.dialog-error;
+                            color: Theme.error;
+                            wrap: word-wrap;
+                        }
+                        HorizontalLayout {
+                            alignment: end;
+                            spacing: 8px;
+                            padding-top: 8px;
+                            TextButton {
+                                text: "Cancel";
+                                clicked => {
+                                    root.cancel-dialog();
+                                }
+                            }
+
+                            FilledButton {
+                                text: root.account-editing ? "Save changes" : "Add account";
+                                enabled: !root.dialog-busy;
+                                clicked => {
+                                    root.save-account();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

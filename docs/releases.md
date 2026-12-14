@@ -1,53 +1,39 @@
 # Release Portable Authenticator
 
-The [Build release workflow](../.github/workflows/release.yml) runs formatting, static analysis, and tests before packaging. A run started from a branch in the **Actions** tab produces downloadable workflow artifacts. A version tag also assembles those artifacts and a SHA-256 manifest into a [draft GitHub release](https://github.com/jmazyar/portable-authenticator/releases).
+Releases are automatic. When a commit reaches `main` and the version in `Cargo.toml` has no tag yet, the [Build release workflow](../.github/workflows/release.yml) does the following:
+
+1. Checks formatting, runs Clippy and the tests.
+2. Builds every platform. Each build job lists its file sizes in the run summary.
+3. Creates the tag, such as `v1.1.0`, on that commit and publishes the [GitHub release](https://github.com/jmazyar/portable-authenticator/releases) with the files and a SHA-256 manifest.
+
+Other pushes to `main` run only the checks, because their version is already released. Changes to Markdown files and `docs/` don't start the workflow at all. If any check or build fails, nothing is tagged or published. Fix the problem and push again.
+
+The release page text comes from [release-notes.sh](../.github/scripts/release-notes.sh): a short introduction, a downloads table with sizes, and getting-started steps, followed by GitHub's list of changes. Edit that script to change the wording. To preview it, run it with a tag, the repository, and a folder of files: `.github/scripts/release-notes.sh v1.0.0 jmazyar/portable-authenticator dist`.
 
 ## Cut a release
 
-1. Set the version in `pubspec.yaml`, such as `1.0.0+1`. Increment the number after `+` for subsequent releases so Android and iOS can recognize upgrades.
-2. Commit and push the source and workflow. Tag the release commit using the version before the `+`.
+1. Set `version` in `Cargo.toml`, such as `1.1.0`.
+2. Run `docker compose run --rm shell cargo check` to update `Cargo.lock`, then `docker compose run --rm check` to run the checks.
+3. If the UI changed, run `docker compose run --rm screenshots`.
+4. Commit and push to `main`, or merge a branch into it. The release appears on the Releases page when the workflow finishes.
 
-   ```sh
-   git tag -a v1.0.0 -m "Portable Authenticator v1.0.0"
-   git push origin v1.0.0
-   ```
+## Other ways to run it
 
-3. Open the draft under **Releases**, verify the platform assets, and publish it. A rerun refreshes a draft. Published releases keep their existing files.
+- **Test builds without releasing:** in the **Actions** tab, run **Build release** on any branch other than `main`. It builds every platform and keeps the files as workflow artifacts. Run on `main`, it also releases if the version is new.
+- **Release from a tag:** pushing a tag such as `v1.1.0` still works. The tag must match the version in `Cargo.toml`.
+- **Review before publishing:** create a draft release for the tag by hand first. The workflow uploads the files to that draft and publishes it.
 
 ## Platform downloads
 
-| Target | GitHub release files |
-| --- | --- |
-| Windows x64 | Standard ZIP and a portable ZIP. Both include the runtime DLLs. The portable ZIP keeps the vault beside the executable. |
-| Linux x64 and ARM64 | One `.tar.gz` bundle per architecture. GTK 3 is required at runtime. |
-| macOS Intel and Apple silicon | Universal `.app` in a ZIP. Developer ID signing and notarization are separate from this workflow. |
-| Android and APK-compatible Huawei devices | Signed universal APK for direct installation and AAB for store submission. A debug-signed APK with a separate application ID is built when production signing is unconfigured. |
-| iOS Simulator | ZIP containing the simulator app |
-| iPhone and iPad | Signed IPA when Apple signing is configured. The provisioning profile and export method determine where it can be installed. |
+| Target | File | Notes |
+| --- | --- | --- |
+| Windows x64 | `portable-authenticator-windows-x64.exe` | Single executable with the C runtime linked in. Keeps its vault beside it. |
+| Windows ARM64 | `portable-authenticator-windows-arm64.exe` | As above, for ARM devices. |
+| Linux x64 and ARM64 | `portable-authenticator-linux-<arch>.tar.gz` | One executable, built on Ubuntu 22.04 for compatibility with older distributions. Needs Fontconfig and FreeType at runtime. |
+| macOS Intel and Apple silicon | `portable-authenticator-macos-universal.zip` | Universal `.app`, ad-hoc signed. Developer ID signing and notarization are separate from this workflow. |
 
-Huawei devices that accept APKs can use the Android build. Native HarmonyOS NEXT requires a signed HarmonyOS package, an OpenHarmony-enabled Flutter SDK, DevEco tooling, and HarmonyOS-compatible plugins. This workflow currently packages Huawei devices through the Android build. A maintainer can attach a separately built and signed HarmonyOS `.hap` or `.app` to the draft when a native port is available. If adding a file manually, update its checksum in `SHA256SUMS.txt` as part of the same draft. [Huawei APK support](https://consumer.huawei.com/ph/support/content/en-us00448892/), [Flutter for OpenHarmony](https://gitcode.com/CPF-Flutter/flutter_flutter)
+## Signing
 
-## Android signing
+The Windows executable is unsigned, so SmartScreen may warn on first launch until the file builds reputation. To sign it, add a signing step after the Windows build with your certificate, for example with `signtool sign /fd SHA256 /tr <timestamp-url> /td SHA256`, before the upload step.
 
-Add these [repository Actions secrets](https://docs.github.com/actions/security-guides/using-secrets-in-github-actions) before building the production APK and Android App Bundle.
-
-| Secret | Value |
-| --- | --- |
-| `ANDROID_KEYSTORE_BASE64` | Base64 of the release keystore file |
-| `ANDROID_KEYSTORE_PASSWORD` | Keystore password |
-| `ANDROID_KEY_ALIAS` | Release key alias |
-| `ANDROID_KEY_PASSWORD` | Release key password |
-
-Use the same signing key across releases intended to upgrade direct APK installations. When signing is unconfigured, each hosted runner generates a debug key for that build, so preview upgrades across runs may require uninstalling the previous preview. Export the vault before uninstalling.
-
-## iOS signing
-
-The workflow creates the simulator package even without signing credentials. For an IPA, configure these [repository Actions secrets](https://docs.github.com/actions/security-guides/using-secrets-in-github-actions) and use a provisioning profile for `com.portableauth.portableAuthenticator`.
-
-| Secret | Value |
-| --- | --- |
-| `IOS_CERTIFICATE_BASE64` | Base64 of a signing certificate and private key exported as a PKCS#12 file |
-| `IOS_CERTIFICATE_PASSWORD` | PKCS#12 password |
-| `IOS_PROVISIONING_PROFILE_BASE64` | Base64 of the matching `.mobileprovision` file |
-
-Set the Actions repository variable `IOS_EXPORT_METHOD` for the provisioning profile you use. The default `app-store-connect` IPA is for App Store Connect and TestFlight. The `release-testing` export method requires a matching Ad Hoc profile with registered devices. Uploading to a store or distributing via TestFlight is a separate step.
+For macOS, replace the ad-hoc `codesign --sign -` step with your Developer ID identity, then notarize the ZIP with `xcrun notarytool submit` and staple the ticket.
