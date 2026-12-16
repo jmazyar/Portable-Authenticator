@@ -1,0 +1,64 @@
+// Brand icons from the built-in pack, and the options of the icon picker.
+
+import { Theme } from "theme.slint";
+
+// A brand icon from the built-in pack: SVG path data on a 24×24 grid in its brand color.
+// `dark` and `light` mark colors too close to the dark or light background to see.
+export struct ServiceIcon {
+    slug: string,
+    title: string,
+    path: string,
+    color: color,
+    dark: bool,
+    light: bool,
+}
+
+export component ServiceGlyph inherits Path {
+    in property <ServiceIcon> icon;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    commands: root.icon.path;
+    fill: (Theme.dark && root.icon.dark) || (!Theme.dark && root.icon.light) ? Theme.text : root.icon.color;
+    stroke: transparent;
+    accessible-role: image;
+    accessible-label: root.icon.title;
+}
+
+// One of the picker's options above the icon grid: an icon with a label under it.
+export component IconOption inherits Rectangle {
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    height: 64px;
+    horizontal-stretch: 1;
+    border-radius: 12px;
+    border-width: root.selected ? 2px : 1px;
+    border-color: root.selected ? Theme.accent : Theme.border;
+    background: root.selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 6px;
+        HorizontalLayout {
+            alignment: center;
+            height: 20px;
+            @children
+        }
+        Text {
+            text: root.text;
+            font-size: 12px;
+            color: root.selected ? Theme.accent : Theme.text;
+            horizontal-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

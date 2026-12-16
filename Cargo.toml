@@ -1,0 +1,76 @@
+[package]
+name = "portable-authenticator"
+# No version here: a release takes it from its tag, and other builds report 0.0.0,
+# which the app shows as a development build. Without a version the crate can't be
+# published to crates.io either.
+edition = "2024"
+rust-version = "1.89"
+description = "An offline, portable one-time password vault."
+# Where updates are looked for: the latest release of this repository.
+repository = "https://github.com/jmazyar/portable-authenticator"
+
+[dependencies]
+slint = { version = "1.19", default-features = false, features = [
+    "std",
+    "compat-1-2", # required when Slint's default features are off
+    "backend-winit",
+    "renderer-software",
+    "software-renderer-path",
+    "accessibility",
+    "raw-window-handle-06",
+    "unstable-winit-030", # to bring the window to the front
+] }
+aes-gcm = "0.11"
+pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }
+hmac = "0.13"
+sha1 = "0.11"
+sha2 = "0.11"
+base64 = "0.23"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+getrandom = "0.4"
+zeroize = "1"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal", "pollster"] }
+# image-data reads screen snips, which Windows and macOS put on the clipboard.
+arboard = { version = "3.7", default-features = false, features = ["image-data"] }
+rqrr = "0.11"
+# Draws the QR code shown with an account's setup key.
+qrcode = { version = "0.14", default-features = false }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "ico", "webp"] }
+
+# Talks to the desktop's screenshot portal. Already used by Slint, so it adds little.
+[target.'cfg(not(any(windows, target_os = "macos")))'.dependencies]
+zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }
+
+# Renders the README screenshots: `cargo run --release --example screenshots -- <folder>`.
+# It lives beside the images it makes instead of in an examples folder.
+[[example]]
+name = "screenshots"
+path = "docs/screenshots/render.rs"
+
+[build-dependencies]
+slint-build = "1.19"
+winresource = { version = "0.1", default-features = false }
+
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# Key derivation and decryption dominate unlock time, so keep them fast.
+[profile.release.package.sha2]
+opt-level = 3
+[profile.release.package.pbkdf2]
+opt-level = 3
+[profile.release.package.hmac]
+opt-level = 3
+[profile.release.package.aes]
+opt-level = 3
+[profile.release.package.aes-gcm]
+opt-level = 3
+
+# Tests run full-strength key derivation; optimize dependencies in dev builds.
+[profile.dev.package."*"]
+opt-level = 3

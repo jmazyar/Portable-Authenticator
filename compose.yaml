@@ -1,0 +1,40 @@
+# Build, test and render screenshots without installing anything on the host.
+#   docker compose run --rm check         format check, Clippy and tests
+#   docker compose run --rm build         optimized Linux binary in target/release/
+#   docker compose run --rm screenshots   README images in docs/screenshots/
+#   docker compose run --rm shell         a shell with the toolchain
+
+x-rust: &rust
+  build: ./docker
+  image: portable-authenticator-dev
+  user: "${UID:-1000}:${GID:-1000}"
+  working_dir: /work
+  volumes:
+    - .:/work
+  environment:
+    # Keep downloaded crates in the project, so they survive between runs.
+    CARGO_HOME: /work/.cache/cargo
+    HOME: /tmp
+
+services:
+  check:
+    <<: *rust
+    command: >-
+      sh -c "cargo fmt --check
+      && cargo clippy --all-targets --locked -- -D warnings
+      && cargo check --locked --release --target x86_64-pc-windows-msvc
+      && cargo test --locked"
+
+  build:
+    <<: *rust
+    command: cargo build --release --locked
+
+  screenshots:
+    <<: *rust
+    command: >-
+      cargo run --release --locked --example screenshots --
+      docs/screenshots accounts accounts-light unlock add-account recovery settings secret icon-picker
+
+  shell:
+    <<: *rust
+    command: bash

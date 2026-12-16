@@ -1,0 +1,103 @@
+// Page headings and the navigation: the sidebar in wide windows and the bottom bar
+// in narrow ones.
+
+import { Theme } from "theme.slint";
+import { Icon } from "widgets.slint";
+
+export component Heading inherits VerticalLayout {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <length> size: 34px;
+    spacing: 5px;
+    Text {
+        text: root.title;
+        font-size: root.size;
+        font-weight: 700;
+        letter-spacing: -1px;
+        color: Theme.text;
+    }
+
+    Text {
+        text: root.subtitle;
+        color: Theme.muted;
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: selected;
+    accessible-action-default => { clicked(); }
+    height: 46px;
+    border-radius: 10px;
+    background: selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    HorizontalLayout {
+        padding-left: 13px;
+        spacing: 12px;
+        Icon {
+            y: (parent.height - self.height) / 2;
+            commands: root.icon;
+            color: root.selected ? Theme.accent : Theme.muted;
+        }
+
+        Text {
+            text: root.text;
+            vertical-alignment: center;
+            color: root.selected ? Theme.accent : Theme.muted;
+            font-weight: root.selected ? 700 : 500;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component BottomNavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> text;
+    in property <bool> selected;
+    callback clicked();
+    accessible-role: tab;
+    accessible-label: text;
+    accessible-checked: selected;
+    accessible-action-default => { clicked(); }
+    VerticalLayout {
+        alignment: center;
+        spacing: 4px;
+        Rectangle {
+            height: 32px;
+            Rectangle {
+                width: 64px;
+                border-radius: 16px;
+                background: root.selected ? Theme.selected : transparent;
+                Icon {
+                    commands: root.icon;
+                    color: root.selected ? Theme.accent : Theme.muted;
+                }
+            }
+        }
+
+        Text {
+            text: root.text;
+            horizontal-alignment: center;
+            font-size: 12px;
+            font-weight: root.selected ? 700 : 500;
+            color: root.selected ? Theme.text : Theme.muted;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}

@@ -1,0 +1,6 @@
+/target/
+/.cache/
+*.vault
+!docs/tests/*.vault
+*.vault.lock
+*.vault.tmp
