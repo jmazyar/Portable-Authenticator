@@ -1,4 +1,4 @@
-<h1 align="center">Portable Authenticator</h1>
+<h1 align="center"><img src="assets/app_icon.svg" width="40" align="absmiddle" alt=""> Portable Authenticator</h1>
 
 <p align="center">
   An offline two-factor code manager in a single file, with no installer.<br>
