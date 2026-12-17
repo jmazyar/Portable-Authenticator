@@ -1,11 +1,11 @@
 # Build, test and render screenshots without installing anything on the host.
 #   docker compose run --rm check         format check, Clippy and tests
 #   docker compose run --rm build         optimized Linux binary in target/release/
-#   docker compose run --rm screenshots   README images in docs/screenshots/
+#   docker compose run --rm screenshots   README images in assets/screenshots/
 #   docker compose run --rm shell         a shell with the toolchain
 
 x-rust: &rust
-  build: ./docker
+  build: ./assets/docker
   image: portable-authenticator-dev
   user: "${UID:-1000}:${GID:-1000}"
   working_dir: /work
@@ -33,7 +33,7 @@ services:
     <<: *rust
     command: >-
       cargo run --release --locked --example screenshots --
-      docs/screenshots accounts accounts-light unlock add-account recovery settings secret icon-picker
+      assets/screenshots accounts accounts-light unlock add-account recovery settings secret icon-picker
 
   shell:
     <<: *rust

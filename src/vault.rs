@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn reads_the_stored_vault_format() {
         let (accounts, key) = decrypt(
-            include_str!("../docs/tests/protected.vault"),
+            include_str!("../assets/tests/protected.vault"),
             "correct horse",
         )
         .unwrap();
@@ -327,11 +327,11 @@ mod tests {
         assert!(accounts[1].favorite);
         assert_eq!(accounts[2].code(1_700_000_000), "22560896");
         assert!(matches!(
-            decrypt(include_str!("../docs/tests/protected.vault"), "wrong"),
+            decrypt(include_str!("../assets/tests/protected.vault"), "wrong"),
             Err(VaultError::WrongPassword)
         ));
 
-        let open = include_str!("../docs/tests/open.vault");
+        let open = include_str!("../assets/tests/open.vault");
         assert!(opens_without_password(open));
         let (accounts, key) = decrypt(open, "").unwrap();
         assert!(!key.protected());

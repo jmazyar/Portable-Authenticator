@@ -46,7 +46,7 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 # It lives beside the images it makes instead of in an examples folder.
 [[example]]
 name = "screenshots"
-path = "docs/screenshots/render.rs"
+path = "assets/screenshots/render.rs"
 
 [build-dependencies]
 slint-build = "1.19"

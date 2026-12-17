@@ -20,14 +20,48 @@ export component Surface inherits Rectangle {
     border-radius: 18px;
 }
 
+// The app icon as vectors, so it stays sharp at any scale. Same shapes as
+// assets/app_icon.svg, without the margin around them.
+component LogoPath inherits Path {
+    width: 100%;
+    height: 100%;
+    viewbox-x: 14;
+    viewbox-y: 14;
+    viewbox-width: 228;
+    viewbox-height: 228;
+    stroke-width: self.width * 17 / 228;
+}
+
+component Logo inherits Rectangle {
+    width: 40px;
+    height: self.width;
+    border-radius: self.width * 56 / 228;
+    background: @linear-gradient(135deg, #6f86ff 0%, #3443a8 100%);
+
+    LogoPath {
+        commands: "M128 54 A74 74 0 1 1 128 202 A74 74 0 1 1 128 54 Z";
+        stroke: #ffffff47;
+    }
+
+    LogoPath {
+        commands: "M128 54 A74 74 0 1 1 54 128";
+        stroke: white;
+        stroke-line-cap: round;
+    }
+
+    LogoPath {
+        commands: "M128 90 A24 24 0 0 1 140.6 134.4 L147 165 A5 5 0 0 1 142 171 L114 171 A5 5 0 0 1 109 165 L115.4 134.4 A24 24 0 0 1 128 90 Z";
+        fill: white;
+        stroke-width: 0px;
+    }
+}
+
 export component Brand inherits HorizontalLayout {
     spacing: 9px;
     alignment: center;
-    Image {
-        source: @image-url("../assets/app_icon.png");
-        width: 44px;
-        height: 44px;
-        accessible-role: none;
+    VerticalLayout {
+        alignment: center;
+        Logo { }
     }
 
     Text {

@@ -1,5 +1,5 @@
 //! Pictures the app draws itself: QR codes of setup links, and the brand icons of the
-//! built-in pack. The screenshot renderer in docs/screenshots includes this file too, so
+//! built-in pack. The screenshot renderer in assets/screenshots includes this file too, so
 //! its pictures match the app's.
 
 // The icon pack from assets/icons, as a table of `(slug, title, color, path)` that

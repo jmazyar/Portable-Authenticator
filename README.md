@@ -1,20 +1,38 @@
-# Portable Authenticator
+<p align="center">
+  <img src="assets/app_icon.svg" width="96" alt="Portable Authenticator icon">
+</p>
 
-An offline two-factor code manager for Windows, Linux, and macOS. It ships as a single file with no installer, and keeps its encrypted vault and settings in a folder beside the app, so you can carry everything on a USB drive. It is written in [Rust](https://www.rust-lang.org/), with its interface built in [Slint](https://slint.dev/).
+<h1 align="center">Portable Authenticator</h1>
 
-**[Download the latest release](#download)**
+<p align="center">
+  An offline two-factor code manager in a single file, with no installer.<br>
+  Your encrypted vault and settings stay in a folder <b>beside the app</b>, so you can carry everything on a USB drive.
+</p>
+
+<p align="center">
+  <a href="https://github.com/jmazyar/portable-authenticator/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/jmazyar/portable-authenticator?label=release&sort=semver"></a>
+  <a href="https://github.com/jmazyar/portable-authenticator/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/jmazyar/portable-authenticator/total?label=downloads&color=brightgreen"></a>
+  <a href="https://github.com/jmazyar/portable-authenticator/actions/workflows/release.yml"><img alt="Build/Release" src="https://img.shields.io/github/actions/workflow/status/jmazyar/portable-authenticator/release.yml?label=build"></a>
+  <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-blue">
+  <a href="https://www.rust-lang.org/"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-CE422B?logo=rust&logoColor=white"></a>
+  <a href="https://slint.dev/"><img alt="Built with Slint" src="https://img.shields.io/badge/built%20with-Slint-2379F4?logo=slint&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="#download"><img src="assets/download-button.svg" height="44" alt="Download the latest version"></a>
+</p>
 
 | Dark theme | Light theme |
 | --- | --- |
-| ![Portable Authenticator in the dark theme, showing account cards with service icons, shown and hidden codes](docs/screenshots/accounts.png) | ![The same accounts in the light theme](docs/screenshots/accounts-light.png) |
+| ![Portable Authenticator in the dark theme, showing account cards with service icons, shown and hidden codes](assets/screenshots/accounts.png) | ![The same accounts in the light theme](assets/screenshots/accounts-light.png) |
 
 | Unlock | Add an account | Choose an icon |
 | --- | --- | --- |
-| ![Lock screen asking for the vault password](docs/screenshots/unlock.png) | ![Dialog for adding an account from a key, link, QR image, or the screen, with Verify](docs/screenshots/add-account.png) | ![Icon picker with automatic, initial, and picture options above a searchable grid of service icons](docs/screenshots/icon-picker.png) |
+| ![Lock screen asking for the vault password](assets/screenshots/unlock.png) | ![Dialog for adding an account from a key, link, QR image, or the screen, with Verify](assets/screenshots/add-account.png) | ![Icon picker with automatic, initial, and picture options above a searchable grid of service icons](assets/screenshots/icon-picker.png) |
 
 | Setup key | Recovery codes | Vault settings |
 | --- | --- | --- |
-| ![The setup key of an account as a QR code and grouped text, with copy buttons](docs/screenshots/secret.png) | ![Recovery codes for an account, with used codes checked off](docs/screenshots/recovery.png) | ![Settings for backups, the vault password, appearance, card size, and updates](docs/screenshots/settings.png) |
+| ![The setup key of an account as a QR code and grouped text, with copy buttons](assets/screenshots/secret.png) | ![Recovery codes for an account, with used codes checked off](assets/screenshots/recovery.png) | ![Settings for backups, the vault password, appearance, card size, and updates](assets/screenshots/settings.png) |
 
 ## Contents
 
@@ -45,11 +63,6 @@ An offline two-factor code manager for Windows, Linux, and macOS. It ships as a 
 - A single small executable that draws its window without a GPU, so it also runs in virtual machines and remote sessions.
 
 ## Download
-
-[![Latest release](https://img.shields.io/github/v/release/jmazyar/portable-authenticator?label=latest%20release&logo=github&sort=semver)](https://github.com/jmazyar/portable-authenticator/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/jmazyar/portable-authenticator/total?logo=github)](https://github.com/jmazyar/portable-authenticator/releases)
-[![Made with Rust](https://img.shields.io/badge/made%20with-Rust-CE422B?logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Made with Slint](https://img.shields.io/badge/made%20with-Slint-2379F4?logo=slint&logoColor=white)](https://slint.dev/)
 
 Download the file for your computer from the [latest release](https://github.com/jmazyar/portable-authenticator/releases/latest):
 
@@ -130,7 +143,7 @@ Builds run in Docker, so nothing else needs to be installed. From the project fo
 ```sh
 docker compose run --rm check         # formatting, Clippy, Windows type-check, and tests
 docker compose run --rm build         # optimized Linux binary in target/release/
-docker compose run --rm screenshots   # regenerate the images in docs/screenshots/
+docker compose run --rm screenshots   # regenerate the images in assets/screenshots/
 docker compose run --rm shell         # a shell with the Rust toolchain
 ```
 
@@ -142,6 +155,4 @@ Windows and macOS executables are built by the Build/Release workflow on GitHub.
 | --- | --- |
 | [src/](src/) | The app in Rust. `main.rs` holds the app state, opening and locking the vault, and the window's callbacks. The parts: `accounts.rs` (cards and their menu), `reorder.rs` (drag and drop), `dialogs.rs`, `clipboard.rs`, `icons.rs` and `graphics.rs` (icons and QR codes), `vault.rs` and `protect.rs` (encryption), `otp.rs` (codes), `imports.rs` and `dedupe.rs` (adding accounts without duplicates), `files.rs`, `recovery.rs`, `capture.rs` (screen scan), `update.rs`, `instance.rs` (one copy at a time), and `location.rs` (the data folder and settings). |
 | [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `widgets.slint` and `theme.slint`. |
-| [assets/](assets/) | The app icon, the Windows manifest, and the [service icons](assets/icons/README.md). |
-| [docs/](docs/) | [Releasing](docs/releases.md), the README screenshots with the program that renders them, and [sample vaults](docs/tests/) for the tests. |
-| [docker/](docker/) | The build image used by `compose.yaml`. |
+| [assets/](assets/) | The app icon, the Windows manifest, the [service icons](assets/icons/README.md), the README images with the [program that renders the screenshots](assets/screenshots/render.rs), [sample vaults](assets/tests/) for the tests, the [Docker build image](assets/docker/Dockerfile) used by `compose.yaml`, and [how to make a release](assets/releases.md). |

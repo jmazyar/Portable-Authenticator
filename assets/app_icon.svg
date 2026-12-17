@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <title>Portable Authenticator</title>
+  <defs>
+    <linearGradient id="background" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#6f86ff"/>
+      <stop offset="1" stop-color="#3443a8"/>
+    </linearGradient>
+  </defs>
+  <rect x="14" y="14" width="228" height="228" rx="56" fill="url(#background)"/>
+  <!-- The countdown of a one-time code, around the keyhole of the vault. -->
+  <g fill="none" stroke="#fff" stroke-width="17">
+    <circle cx="128" cy="128" r="74" stroke-opacity="0.28"/>
+    <path d="M128 54A74 74 0 1 1 54.00 128.00" stroke-linecap="round"/>
+  </g>
+  <path d="M128 90a24 24 0 0 1 12.6 44.4L147 165a5 5 0 0 1-5 6h-28a5 5 0 0 1-5-6l6.4-30.6A24 24 0 0 1 128 90Z" fill="#fff"/>
+</svg>
