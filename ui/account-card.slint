@@ -45,7 +45,7 @@ export component AccountCard inherits Surface {
     in property <int> size: 1;
     private property <bool> small: root.size == 0;
     private property <bool> large: root.size == 2;
-    private property <length> button-size: root.small ? 34px : 40px;
+    private property <length> button-size: root.small ? 30px : root.large ? 40px : 36px;
     private property <int> remaining: root.account.remaining;
     private property <color> tone: Theme.avatars[Math.mod(root.account.tone, Theme.avatars.length)];
     private property <color> progress: remaining <= 5 ? Theme.warning : tone;
@@ -88,13 +88,13 @@ export component AccountCard inherits Surface {
     VerticalLayout {
         padding-left: 16px;
         padding-right: 12px;
-        padding-top: root.small ? 10px : 14px;
-        padding-bottom: root.small ? 11px : 15px;
+        padding-top: root.small ? 8px : root.large ? 14px : 12px;
+        padding-bottom: root.small ? 8px : root.large ? 15px : 13px;
         HorizontalLayout {
-            height: root.small ? 34px : 42px;
+            height: root.small ? 30px : root.large ? 42px : 38px;
             spacing: 11px;
             Rectangle {
-                width: root.small ? 34px : 42px;
+                width: root.small ? 30px : root.large ? 42px : 38px;
                 border-radius: 12px;
                 background: root.account.has-service ? Theme.hover : root.tone.with-alpha(13%);
                 clip: root.account.has-icon;
@@ -106,7 +106,7 @@ export component AccountCard inherits Surface {
                 if !root.account.has-icon && !root.account.has-service: Text {
                     text: root.account.initial;
                     color: root.tone;
-                    font-size: root.small ? 16px : 19px;
+                    font-size: root.small ? 15px : root.large ? 19px : 18px;
                     font-weight: 700;
                 }
 
@@ -169,16 +169,16 @@ export component AccountCard inherits Surface {
         }
 
         Rectangle {
-            height: root.small ? 6px : root.large ? 18px : 16px;
+            height: root.small ? 4px : root.large ? 14px : 10px;
         }
 
         HorizontalLayout {
-            height: root.small ? 34px : root.large ? 54px : 44px;
+            height: root.small ? 30px : root.large ? 50px : 40px;
             spacing: 8px;
             if root.account.code != "": Text {
                 text: root.account.code;
                 // Large codes shrink a little in narrow windows so eight digits fit.
-                font-size: root.small ? 22px : root.large ? (root.width < 420px ? 34px : 38px) : 30px;
+                font-size: root.small ? 20px : root.large ? (root.width < 420px ? 31px : 34px) : 27px;
                 font-weight: 700;
                 letter-spacing: root.account.visible ? 2px : 0px;
                 color: root.account.visible ? Theme.text : Theme.muted;
@@ -239,7 +239,7 @@ export component AccountCard inherits Surface {
         }
 
         Rectangle {
-            height: root.small ? 6px : root.large ? 12px : 10px;
+            height: root.small ? 5px : root.large ? 10px : 8px;
         }
 
         Rectangle {
@@ -257,7 +257,7 @@ export component AccountCard inherits Surface {
 
     menu := PopupWindow {
         x: root.width - 222px;
-        y: 54px;
+        y: root.small ? 42px : 54px;
         width: 222px;
         Surface {
             background: Theme.raised;

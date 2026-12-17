@@ -1,5 +1,4 @@
 /target/
-/.cache/
 *.vault
 !assets/tests/*.vault
 *.vault.lock

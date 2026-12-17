@@ -132,16 +132,9 @@ To back up or move everything, copy the app together with this folder.
 
 ### Build
 
-Builds run in Docker, so nothing else needs to be installed. From the project folder:
+The [Check workflow](.github/workflows/check.yml) runs formatting, Clippy, a Windows type-check, and the tests on GitHub for every push and pull request. Started by hand from the Actions tab, it also renders the screenshots and attaches them to the run; copy them into [assets/screenshots/](assets/screenshots/) to update the README.
 
-```sh
-docker compose run --rm check         # formatting, Clippy, Windows type-check, and tests
-docker compose run --rm build         # optimized Linux binary in target/release/
-docker compose run --rm screenshots   # regenerate the images in assets/screenshots/
-docker compose run --rm shell         # a shell with the Rust toolchain
-```
-
-Windows and macOS executables are built by the Build/Release workflow on GitHub. To build without Docker, install Rust 1.89 or later and, on Linux, the Fontconfig and FreeType development packages, then run `cargo build --release`.
+Windows, Linux, and macOS executables are built by the Build/Release workflow on GitHub. To build locally, install Rust 1.89 or later and, on Linux, the Fontconfig and FreeType development packages, then run `cargo build --release`.
 
 ### Project layout
 
@@ -149,4 +142,4 @@ Windows and macOS executables are built by the Build/Release workflow on GitHub.
 | --- | --- |
 | [src/](src/) | The app in Rust. `main.rs` holds the app state, opening and locking the vault, and the window's callbacks. The parts: `accounts.rs` (cards and their menu), `reorder.rs` (drag and drop), `dialogs.rs`, `clipboard.rs`, `icons.rs` and `graphics.rs` (icons and QR codes), `vault.rs` and `protect.rs` (encryption), `otp.rs` (codes), `imports.rs` and `dedupe.rs` (adding accounts without duplicates), `files.rs`, `recovery.rs`, `capture.rs` (screen scan), `update.rs`, `instance.rs` (one copy at a time), and `location.rs` (the data folder and settings). |
 | [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `widgets.slint` and `theme.slint`. |
-| [assets/](assets/) | The app icon, the Windows manifest, the [service icons](assets/icons/README.md), the README images with the [program that renders the screenshots](assets/screenshots/render.rs), [sample vaults](assets/tests/) for the tests, the [Docker build image](assets/docker/Dockerfile) used by `compose.yaml`, and [how to make a release](assets/releases.md). |
+| [assets/](assets/) | The app icon, the Windows manifest, the [service icons](assets/icons/README.md), the README images with the [program that renders the screenshots](assets/screenshots/render.rs), [sample vaults](assets/tests/) for the tests, and [how to make a release](assets/releases.md). |

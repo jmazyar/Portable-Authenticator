@@ -474,10 +474,11 @@ export component AppWindow inherits Window {
                     mouse-drag-pan-enabled: false;
                     private property <length> page-padding: self.width >= 700px ? 36px : 20px;
                     private property <length> inner-width: min(1060px, self.width - 2 * self.page-padding);
-                    private property <int> columns: self.inner-width >= 700px ? 2 : 1;
+                    // Small cards fit three across in a wide window.
+                    private property <int> columns: root.card-size == 0 && self.inner-width >= 960px ? 3 : self.inner-width >= 700px ? 2 : 1;
                     private property <length> gap: 14px;
                     private property <length> card-width: (self.inner-width - (self.columns - 1) * self.gap) / self.columns;
-                    private property <length> card-height: root.card-size == 0 ? 104px : root.card-size == 2 ? 160px : 146px;
+                    private property <length> card-height: root.card-size == 0 ? 90px : root.card-size == 2 ? 150px : 126px;
                     content-height: max(self.height, page-layout.preferred-height);
 
                     page-layout := VerticalLayout {

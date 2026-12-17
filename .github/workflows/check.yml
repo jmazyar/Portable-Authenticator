@@ -1,0 +1,82 @@
+name: Check
+
+# Runs on every push and pull request: formatting, Clippy, a Windows type-check and the
+# tests. Started by hand from the Actions tab, it can also render screenshots and attach
+# them to the run, so UI changes can be looked at without building locally.
+on:
+  push:
+    paths-ignore:
+      - '**.md'
+      - 'assets/screenshots/*.png'
+  pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'assets/screenshots/*.png'
+  workflow_dispatch:
+    inputs:
+      screenshots:
+        description: Render screenshots and attach them to the run
+        type: boolean
+        default: true
+      shots:
+        description: Screens to render, separated by spaces, such as "accounts cards-small settings". Empty renders all of them.
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev
+
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Windows type-check
+        run: cargo check --locked --release --target x86_64-pc-windows-msvc
+      - name: Tests
+        run: cargo test --locked
+
+  screenshots:
+    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Screenshots use Inter, close to the system UI fonts the app gets on Windows and macOS.
+      - name: Install libraries and fonts
+        run: |
+          sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev fonts-inter
+          printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' \
+            '<fontconfig><alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias></fontconfig>' \
+            | sudo tee /etc/fonts/local.conf >/dev/null
+      - name: Render
+        env:
+          SHOTS: ${{ inputs.shots }}
+        run: |
+          mkdir -p screenshots
+          # shellcheck disable=SC2086 # the names are split on spaces on purpose
+          cargo run --release --locked --example screenshots -- screenshots $SHOTS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
