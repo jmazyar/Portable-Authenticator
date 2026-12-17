@@ -12,8 +12,6 @@
 <p align="center">
   <a href="https://github.com/jmazyar/portable-authenticator/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/jmazyar/portable-authenticator?label=release&sort=semver"></a>
   <a href="https://github.com/jmazyar/portable-authenticator/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/jmazyar/portable-authenticator/total?label=downloads&color=brightgreen"></a>
-  <a href="https://github.com/jmazyar/portable-authenticator/actions/workflows/release.yml"><img alt="Build/Release" src="https://img.shields.io/github/actions/workflow/status/jmazyar/portable-authenticator/release.yml?label=build"></a>
-  <img alt="Platforms: Windows, macOS, Linux" src="https://img.shields.io/badge/platforms-Windows%20%7C%20macOS%20%7C%20Linux-blue">
   <a href="https://www.rust-lang.org/"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-CE422B?logo=rust&logoColor=white"></a>
   <a href="https://slint.dev/"><img alt="Built with Slint" src="https://img.shields.io/badge/built%20with-Slint-2379F4?logo=slint&logoColor=white"></a>
 </p>
