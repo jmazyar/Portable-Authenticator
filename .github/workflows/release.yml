@@ -1,7 +1,8 @@
 name: Build/Release
 
 # Started by hand from the Actions tab: pick the branch, the tag, the platforms, and
-# whether to publish a release or only build the files.
+# whether to publish a release, only build the files, or only run the checks. Checks
+# (formatting, Clippy, a Windows type-check and the tests) and screenshots are optional.
 on:
   workflow_dispatch:
     inputs:
@@ -10,12 +11,25 @@ on:
         type: string
         default: ''
       mode:
-        description: What to do with the files
+        description: What to do. Checks only builds nothing and runs the checks or screenshots selected below.
         type: choice
         options:
           - Publish release
           - Build only
+          - Checks only
         default: Publish release
+      check:
+        description: Run checks (formatting, Clippy, Windows type-check, tests). A release waits for them to pass.
+        type: boolean
+        default: false
+      screenshots:
+        description: Render screenshots and attach them to the run
+        type: boolean
+        default: false
+      shots:
+        description: Screens to render, separated by spaces, such as "accounts cards-small settings". Empty renders all of them.
+        type: string
+        default: ''
       windows-x64:
         description: Windows x64
         type: boolean
@@ -52,6 +66,7 @@ jobs:
   plan:
     runs-on: ubuntu-24.04
     outputs:
+      build: ${{ steps.plan.outputs.build }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -64,6 +79,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
           MODE: ${{ inputs.mode }}
+          CHECK: ${{ inputs.check }}
+          SCREENSHOTS: ${{ inputs.screenshots }}
+          SHOTS: ${{ inputs.shots }}
           WINDOWS_X64: ${{ inputs.windows-x64 }}
           WINDOWS_ARM64: ${{ inputs.windows-arm64 }}
           LINUX_X64: ${{ inputs.linux-x64 }}
@@ -73,7 +91,7 @@ jobs:
           # The tag is the only source of the version; Cargo.toml has none.
           tag="${TAG// /}"
           if [[ -z "$tag" ]]; then
-            if [[ "$MODE" != 'Build only' ]]; then
+            if [[ "$MODE" == 'Publish release' ]]; then
               echo '::error::Enter a tag, such as v1.0.0, to publish a release.'
               exit 1
             fi
@@ -112,22 +130,87 @@ jobs:
             --argjson lx64 "$LINUX_X64" --argjson larm64 "$LINUX_ARM64" --argjson mac "$MACOS_UNIVERSAL" \
             '{"windows-x64":$x64,"windows-arm64":$arm64,"linux-x64":$lx64,"linux-arm64":$larm64,"macos-universal":$mac}')
           matrix=$(jq -c --argjson on "$selected" '{include: map(select($on[.name]))}' <<< "$all")
-          if [[ "$(jq '.include | length' <<< "$matrix")" == 0 ]]; then
+          build=true
+          if [[ "$MODE" == 'Checks only' ]]; then
+            build=false
+            if [[ "$CHECK" != true && "$SCREENSHOTS" != true ]]; then
+              echo '::error::Checks only needs Run checks or Render screenshots selected.'
+              exit 1
+            fi
+          elif [[ "$(jq '.include | length' <<< "$matrix")" == 0 ]]; then
             echo '::error::Select at least one platform.'
             exit 1
           fi
           {
+            echo "build=$build"
             echo "tag=$tag"
             echo "version=${version:-}"
             echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
           {
             echo "### $MODE: ${tag:-development build}"
-            echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`. Platforms: $(jq -r '[.include[].name] | join(", ")' <<< "$matrix")."
+            echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
+            [[ "$build" == true ]] && echo "Platforms: $(jq -r '[.include[].name] | join(", ")' <<< "$matrix")."
+            [[ "$CHECK" == true ]] && echo 'Checks: formatting, Clippy, Windows type-check, tests.'
+            [[ "$SCREENSHOTS" == true ]] && echo "Screenshots: ${SHOTS:-all}."
+            true
           } >> "$GITHUB_STEP_SUMMARY"
+
+  # Formatting, Clippy, a Windows type-check and the tests, when selected.
+  check:
+    needs: plan
+    if: inputs.check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev
+
+      - name: Formatting
+        run: cargo fmt --check
+      - name: Clippy
+        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Windows type-check
+        run: cargo check --locked --release --target x86_64-pc-windows-msvc
+      - name: Tests
+        run: cargo test --locked
+
+  # Screenshots, when selected, attached to the run as one download.
+  screenshots:
+    needs: plan
+    if: inputs.screenshots
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      # Screenshots use Inter, close to the system UI fonts the app gets on Windows and macOS.
+      - name: Install libraries and fonts
+        run: |
+          sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev fonts-inter
+          printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' \
+            '<fontconfig><alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias></fontconfig>' \
+            | sudo tee /etc/fonts/local.conf >/dev/null
+      - name: Render
+        env:
+          SHOTS: ${{ inputs.shots }}
+        run: |
+          mkdir -p screenshots
+          # shellcheck disable=SC2086 # the names are split on spaces on purpose
+          cargo run --release --locked --example screenshots -- screenshots $SHOTS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: screenshots
+          path: screenshots/*.png
+          if-no-files-found: error
 
   build:
     needs: plan
+    if: needs.plan.outputs.build == 'true'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -233,9 +316,12 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # Publishes once every build passed, and the checks too when they were selected.
   release:
-    needs: [plan, build]
-    if: inputs.mode != 'Build only'
+    needs: [plan, check, build]
+    if: >-
+      !cancelled() && inputs.mode == 'Publish release' && needs.build.result == 'success'
+      && (needs.check.result == 'success' || needs.check.result == 'skipped')
     runs-on: ubuntu-24.04
     permissions:
       contents: write

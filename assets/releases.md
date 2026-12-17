@@ -1,10 +1,10 @@
 # Release Portable Authenticator
 
-The [Build/Release workflow](../.github/workflows/release.yml) builds the downloads and publishes them on the Releases page. You start every release by hand from the **Actions** tab. Nothing builds or publishes on push.
+The [Build/Release workflow](../.github/workflows/release.yml) builds the downloads and publishes them on the Releases page. It also runs the checks and renders screenshots when selected. You start every release by hand from the **Actions** tab. Nothing builds or publishes on push.
 
 ## Make a release
 
-1. Push the commit you want to release. If the UI changed, start the Check workflow from the Actions tab and copy the screenshots it attaches into `assets/screenshots/`.
+1. Push the commit you want to release. If the UI changed, run Build/Release first with **Checks only** and **Render screenshots**, then copy the screenshots it attaches into `assets/screenshots/`.
 2. On GitHub, open **Actions → Build/Release → Run workflow**.
 3. Fill in the form:
 
@@ -12,7 +12,9 @@ The [Build/Release workflow](../.github/workflows/release.yml) builds the downlo
    | --- | --- |
    | Use workflow from | The branch to build, usually `main`. |
    | Tag | For example `v0.1` or `v1.1.0`. Required to publish. Missing numbers count as zero: `v0.1` builds as version 0.1.0, while the tag and release keep the name `v0.1`. A suffix such as `v1.1.0-beta.1` marks the release as a pre-release. With **Build only** it can stay empty. |
-   | What to do with the files | **Publish release** tags the commit and publishes the release right away. **Build only** keeps the files as workflow artifacts and creates no tag or release. |
+   | What to do | **Publish release** tags the commit and publishes the release right away. **Build only** keeps the files as workflow artifacts and creates no tag or release. **Checks only** builds nothing and runs only the checks or screenshots selected. |
+   | Run checks | Formatting, Clippy, a Windows type-check, and the tests. With **Publish release**, nothing is published unless they pass. |
+   | Render screenshots | Renders the screens named in **Shots**, or all of them when it's empty, and attaches them to the run as `screenshots`. |
    | Platform checkboxes | The builds to include. The downloads table lists only the files that were built. |
 
 4. Click **Run workflow**. The run builds the selected platforms. Each build lists its file sizes in the run summary. Last, it tags the commit and creates the release.
@@ -23,7 +25,7 @@ The run summary ends with **Published** and the release link. The workflow never
 
 The latest published release appears in the **Releases** box on the repository's home page. If that box is missing, click the gear next to **About** on the home page and tick **Releases** under "Include in the home page".
 
-If a build fails, nothing is tagged or released. Run the Check workflow on the commit before releasing: the Build/Release workflow doesn't run formatting, Clippy, or tests. A tag whose release is already published is refused, and so is an existing tag on a different commit, so choose a new tag. These are checked before anything is built.
+If a build fails, nothing is tagged or released. Tick **Run checks** to have the release wait for formatting, Clippy, and the tests to pass. A tag whose release is already published is refused, and so is an existing tag on a different commit, so choose a new tag. These are checked before anything is built.
 
 The release page text comes from [release-notes.sh](../.github/scripts/release-notes.sh): a short introduction, a downloads table with sizes, and getting-started steps. GitHub's generated "What's Changed" list and "Full Changelog" link are left out. Edit that script to change the wording. To preview it, run it with a tag, the repository, and a folder of files: `.github/scripts/release-notes.sh v1.0.0 jmazyar/portable-authenticator dist`.
 
