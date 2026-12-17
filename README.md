@@ -132,8 +132,6 @@ To back up or move everything, copy the app together with this folder.
 
 ### Build
 
-The [Check workflow](.github/workflows/check.yml) runs formatting, Clippy, a Windows type-check, and the tests on GitHub for every push and pull request. Started by hand from the Actions tab, it also renders the screenshots and attaches them to the run; copy them into [assets/screenshots/](assets/screenshots/) to update the README.
-
 Windows, Linux, and macOS executables are built by the Build/Release workflow on GitHub. To build locally, install Rust 1.89 or later and, on Linux, the Fontconfig and FreeType development packages, then run `cargo build --release`.
 
 ### Project layout

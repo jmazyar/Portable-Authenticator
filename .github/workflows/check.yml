@@ -1,21 +1,12 @@
 name: Check
 
-# Runs on every push and pull request: formatting, Clippy, a Windows type-check and the
-# tests. Started by hand from the Actions tab, it can also render screenshots and attach
-# them to the run, so UI changes can be looked at without building locally.
+# Started by hand from the Actions tab: formatting, Clippy, a Windows type-check and the
+# tests, and optionally screenshots attached to the run. Nothing runs on push.
 on:
-  push:
-    paths-ignore:
-      - '**.md'
-      - 'assets/screenshots/*.png'
-  pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'assets/screenshots/*.png'
   workflow_dispatch:
     inputs:
       screenshots:
-        description: Render screenshots and attach them to the run
+        description: Also render screenshots and attach them to the run
         type: boolean
         default: true
       shots:
@@ -55,7 +46,7 @@ jobs:
         run: cargo test --locked
 
   screenshots:
-    if: github.event_name == 'workflow_dispatch' && inputs.screenshots
+    if: inputs.screenshots
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
