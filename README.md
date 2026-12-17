@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/app_icon.svg" width="96" alt="Portable Authenticator icon">
-</p>
-
 <h1 align="center">Portable Authenticator</h1>
 
 <p align="center">
@@ -17,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><img src="assets/download-button.svg" height="44" alt="Download the latest version"></a>
+  <a href="#download"><img alt="Download" src="https://img.shields.io/badge/Download-2563EB?style=for-the-badge&logo=github&logoColor=white"></a>
 </p>
 
 | Dark theme | Light theme |
