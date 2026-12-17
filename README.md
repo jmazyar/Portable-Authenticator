@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  <a href="#download"><img alt="Download" src="https://img.shields.io/badge/Download-2563EB?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="#download"><img src="https://img.shields.io/badge/Download-Windows%20%C2%B7%20Linux%20%C2%B7%20macOS-2563EB?style=for-the-badge&logo=github&logoColor=white&labelColor=EE7F1F" alt="Download for Windows, Linux, and macOS" height="52"></a>
 </p>
 
 | Dark theme | Light theme |
