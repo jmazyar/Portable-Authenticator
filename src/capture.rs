@@ -78,7 +78,7 @@ mod platform {
     pub fn capture_area(cancelled: &AtomicBool) -> Result<DynamicImage, String> {
         let mut snip = Snip::start()?;
         // The Snipping Tool's overlay copies the chosen area to the clipboard.
-        Command::new("explorer.exe")
+        Command::new(crate::update::windows_program("explorer.exe"))
             .arg("ms-screenclip:")
             .spawn()
             .map_err(|_| "Could not start the Snipping Tool.")?;

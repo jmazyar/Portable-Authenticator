@@ -6,22 +6,17 @@ use crate::*;
 /// Shows an account's setup key, its setup link, and a QR code to scan with another
 /// authenticator.
 pub(crate) fn show_secret(id: &str) {
-    let found = with(|app| {
-        let account = app.accounts.iter().find(|a| a.id == id)?;
-        Some(protect::view(account).into_owned())
-    });
-    let Some(account) = found else {
+    let Some(account) = find_account(id) else {
         return close_dialog();
     };
+    let account = protect::view(&account);
     let link = account.to_uri();
     let ui = window();
     ui.set_secret_account(account.title().into());
     ui.set_secret_key(group_key(&account.secret).into());
     ui.set_secret_link(link.as_str().into());
     ui.set_secret_qr(qr_image(&link).unwrap_or_default());
-    ui.set_dialog_error(SharedString::new());
-    ui.set_dialog_busy(false);
-    ui.set_dialog(DialogKind::Secret);
+    open_dialog(DialogKind::Secret);
 }
 
 /// Groups a Base32 key in fours for reading and typing.
@@ -40,8 +35,7 @@ pub(crate) fn confirm(title: &str, detail: &str, action: &str, pending: Pending)
     ui.set_confirm_title(title.into());
     ui.set_confirm_detail(detail.into());
     ui.set_confirm_action(action.into());
-    ui.set_dialog_error(SharedString::new());
-    ui.set_dialog(DialogKind::Confirm);
+    open_dialog(DialogKind::Confirm);
 }
 
 pub(crate) fn open_account_dialog(editing: Option<&Account>) {
@@ -62,9 +56,22 @@ pub(crate) fn open_account_dialog(editing: Option<&Account>) {
     ui.set_account_digits(0);
     ui.set_account_period("30".into());
     ui.set_account_counter("0".into());
-    ui.set_dialog_error(SharedString::new());
-    ui.set_dialog_busy(false);
-    ui.set_dialog(DialogKind::Account);
+    open_dialog(DialogKind::Account);
+}
+
+/// Ends the add-account dialog with the accounts that were read, or shows what went wrong.
+fn finish_import(result: Result<Vec<Account>, String>) {
+    match result {
+        Ok(accounts) => {
+            close_dialog();
+            merge(accounts);
+        }
+        Err(message) => {
+            let ui = window();
+            ui.set_account_preview(SharedString::new());
+            ui.set_dialog_error(message.into());
+        }
+    }
 }
 
 pub(crate) fn save_account() {
@@ -72,47 +79,25 @@ pub(crate) fn save_account() {
     if ui.get_dialog_busy() {
         return;
     }
-    let editing = with(|app| app.editing.clone());
-    let result = if let Some(id) = editing {
+    if let Some(id) = with(|app| app.editing.clone()) {
         let name = ui.get_account_name().trim().to_owned();
         let issuer = ui.get_account_issuer().trim().to_owned();
         if name.is_empty() {
-            Err("Enter an account name.".into())
-        } else {
-            let accounts = with(|app| {
-                app.accounts
-                    .iter()
-                    .map(|a| {
-                        let mut a = a.clone();
-                        if a.id == id {
-                            a.name.clone_from(&name);
-                            a.issuer.clone_from(&issuer);
-                        }
-                        a
-                    })
-                    .collect()
-            });
-            close_dialog();
-            save(accounts);
+            ui.set_dialog_error("Enter an account name.".into());
             return;
         }
-    } else {
-        let key = ui.get_account_key();
-        match imports::web_address(&key) {
-            Some(Ok(url)) => return download_qr(url.to_owned(), false),
-            Some(Err(error)) => Err(error),
-            None => read_account_fields(&ui),
-        }
-    };
-    match result {
-        Ok(accounts) => {
-            close_dialog();
-            merge(accounts);
-        }
-        Err(error) => {
-            ui.set_account_preview(SharedString::new());
-            ui.set_dialog_error(error.0.into());
-        }
+        close_dialog();
+        change_account(&id, |account| {
+            account.name = name;
+            account.issuer = issuer;
+        });
+        return;
+    }
+    let key = ui.get_account_key();
+    match imports::web_address(&key) {
+        Some(Ok(url)) => download_qr(url.to_owned(), false),
+        Some(Err(error)) => finish_import(Err(error.0)),
+        None => finish_import(read_account_fields(&ui).map_err(|e| e.0)),
     }
 }
 
@@ -195,14 +180,9 @@ pub(crate) fn download_qr(url: String, verify: bool) {
             }
             ui.set_dialog_busy(false);
             if verify {
-                return show_verified(result);
-            }
-            match result {
-                Ok(accounts) => {
-                    close_dialog();
-                    merge(accounts);
-                }
-                Err(message) => ui.set_dialog_error(message.into()),
+                show_verified(result);
+            } else {
+                finish_import(result);
             }
         },
     );
@@ -244,15 +224,8 @@ pub(crate) fn read_qr_image() {
             imports::read_setup_links(&link).map_err(|e| e.0)
         },
         |result| {
-            let ui = window();
-            ui.set_dialog_busy(false);
-            match result {
-                Ok(accounts) => {
-                    close_dialog();
-                    merge(accounts);
-                }
-                Err(message) => ui.set_dialog_error(message.into()),
-            }
+            window().set_dialog_busy(false);
+            finish_import(result);
         },
     );
 }
@@ -282,13 +255,7 @@ pub(crate) fn scan_screen() {
             if SCAN_CANCELLED.load(Ordering::Relaxed) || ui.get_dialog() != DialogKind::Account {
                 return;
             }
-            match result {
-                Ok(accounts) => {
-                    close_dialog();
-                    merge(accounts);
-                }
-                Err(message) => ui.set_dialog_error(message.into()),
-            }
+            finish_import(result);
         },
     );
 }
@@ -328,35 +295,6 @@ pub(crate) fn submit_dialog_password(current: String, new: String, confirm: Stri
     ui.set_dialog_error(SharedString::new());
     ui.set_dialog_busy(true);
 
-    if mode == PasswordMode::Reveal {
-        let data = match with(|app| app.vault.as_ref().map(Vault::read)) {
-            Some(Ok(data)) => data,
-            _ => {
-                ui.set_dialog_busy(false);
-                ui.set_dialog_error("Could not access the vault.".into());
-                return;
-            }
-        };
-        background(
-            move || vault::decrypt(&data, &current).map(drop),
-            |result| {
-                let ui = window();
-                ui.set_dialog_busy(false);
-                match result {
-                    Ok(()) => match with(|app| app.editing.clone()) {
-                        Some(id) => show_secret(&id),
-                        None => close_dialog(),
-                    },
-                    Err(VaultError::WrongPassword) => {
-                        ui.set_dialog_error("The password is incorrect.".into())
-                    }
-                    Err(error) => ui.set_dialog_error(error.message(false).into()),
-                }
-            },
-        );
-        return;
-    }
-
     if mode == PasswordMode::Backup {
         let data = with(|app| app.backup.clone()).unwrap_or_default();
         background(
@@ -379,10 +317,32 @@ pub(crate) fn submit_dialog_password(current: String, new: String, confirm: Stri
         Some(Ok(data)) => data,
         _ => {
             ui.set_dialog_busy(false);
-            ui.set_dialog_error("Could not access the vault. Check the file and try again.".into());
+            ui.set_dialog_error(VaultError::Io.message(false).into());
             return;
         }
     };
+
+    if mode == PasswordMode::Reveal {
+        background(
+            move || vault::decrypt(&data, &current).map(drop),
+            |result| {
+                let ui = window();
+                ui.set_dialog_busy(false);
+                match result {
+                    Ok(()) => match with(|app| app.editing.clone()) {
+                        Some(id) => show_secret(&id),
+                        None => close_dialog(),
+                    },
+                    Err(VaultError::WrongPassword) => {
+                        ui.set_dialog_error("The password is incorrect.".into())
+                    }
+                    Err(error) => ui.set_dialog_error(error.message(false).into()),
+                }
+            },
+        );
+        return;
+    }
+
     background(
         move || {
             if mode != PasswordMode::Set {
@@ -413,8 +373,9 @@ pub(crate) fn submit_dialog_password(current: String, new: String, confirm: Stri
                 Err(error) => return ui.set_dialog_error(error.message(false).into()),
             };
             let stored = with(|app| {
-                let accounts = app.accounts.clone();
-                app.vault.as_mut().map(|v| v.store(&accounts, key))
+                // Locking empties the list of accounts, which must never be saved.
+                let vault = app.vault.as_mut().filter(|v| v.is_unlocked())?;
+                Some(vault.store(&app.accounts, key))
             });
             if !matches!(stored, Some(Ok(()))) {
                 ui.set_dialog_error("Could not change the vault password.".into());

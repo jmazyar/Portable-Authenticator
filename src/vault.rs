@@ -210,6 +210,10 @@ impl Vault {
         self.key.as_ref().is_none_or(Key::protected)
     }
 
+    pub fn is_unlocked(&self) -> bool {
+        self.key.is_some()
+    }
+
     /// Forgets the key, so the vault needs its password again.
     pub fn lock(&mut self) {
         self.key = None;

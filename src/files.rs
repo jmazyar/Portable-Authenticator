@@ -1,12 +1,13 @@
 //! Importing accounts from files, and saving backups and exports.
 
 use std::fs;
+use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 
 use crate::otp::{self, Account};
-use slint::{ComponentHandle, SharedString};
+use slint::ComponentHandle;
 
-use crate::{DialogKind, PasswordMode, imports, merge, notice, vault, window, with};
+use crate::{DialogKind, PasswordMode, imports, merge, notice, open_dialog, vault, window, with};
 
 pub fn file_dialog(title: &str) -> rfd::FileDialog {
     let dialog = rfd::FileDialog::new().set_title(title);
@@ -89,14 +90,25 @@ pub fn import_backup() {
         return;
     }
     with(|app| app.backup = Some(data));
-    let ui = window();
-    ui.set_password_mode(PasswordMode::Backup);
-    ui.set_dialog_error(SharedString::new());
-    ui.set_dialog(DialogKind::Password);
+    window().set_password_mode(PasswordMode::Backup);
+    open_dialog(DialogKind::Password);
 }
 
 pub fn save_location(title: &str, name: &str) -> Option<PathBuf> {
     file_dialog(title).set_file_name(name).save_file()
+}
+
+/// Writes secrets as plain text. On Linux and macOS a new file is readable only by its
+/// owner; Windows folders already limit who can read what is in them.
+pub fn write_private(path: &Path, text: &str) -> io::Result<()> {
+    let mut options = fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.mode(0o600);
+    }
+    options.open(path)?.write_all(text.as_bytes())
 }
 
 pub fn save_backup() {
@@ -141,12 +153,30 @@ pub fn export_links() {
     if vault::is_vault_file(&vault_path, &path) {
         return notice("Choose a different file for the export.");
     }
-    match fs::write(&path, text) {
+    match write_private(&path, &text) {
         Ok(()) if skipped.is_empty() => notice("Setup links exported"),
         Ok(()) => notice(&format!(
             "Setup links exported. Skipped accounts with their own password: {}.",
             skipped.join(", ")
         )),
         Err(_) => notice("Could not save the export."),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use std::os::unix::fs::PermissionsExt;
+
+    use super::*;
+
+    #[test]
+    fn only_the_owner_can_read_exports() {
+        let path = std::env::temp_dir().join(otp::new_account_id());
+        write_private(&path, "a longer text").unwrap();
+        write_private(&path, "secret").unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "secret");
+        let mode = fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        fs::remove_file(path).unwrap();
     }
 }

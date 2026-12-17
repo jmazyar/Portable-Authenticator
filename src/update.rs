@@ -50,8 +50,16 @@ fn asset_name() -> Option<&'static str> {
     }
 }
 
+/// Where a program that comes with Windows is. Windows looks for a bare name in the app's
+/// own folder first, where a downloaded file of the same name could take its place.
+#[cfg(windows)]
+pub(crate) fn windows_program(relative: &str) -> PathBuf {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| r"C:\Windows".into());
+    Path::new(&root).join(relative)
+}
+
 /// A command that shows no console window on Windows.
-fn command(program: &str) -> Command {
+fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut command = Command::new(program);
     #[cfg(windows)]
@@ -74,7 +82,11 @@ fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
 /// Runs the system's `curl` and returns what it downloaded, or `unavailable` when curl
 /// can't run and `failed` when the download fails.
 pub(crate) fn curl_with(args: &[&str], unavailable: &str, failed: &str) -> Result<Vec<u8>, String> {
-    let output = command("curl")
+    #[cfg(windows)]
+    let curl = windows_program(r"System32\curl.exe");
+    #[cfg(not(windows))]
+    let curl = "curl";
+    let output = command(curl)
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--user-agent", "portable-authenticator"])
         .args(args)
@@ -229,13 +241,12 @@ pub fn clean_up(work: &Path) {
 
 /// Opens a web page in the default browser.
 pub fn open_page(url: &str) {
-    let program = if cfg!(windows) {
-        "explorer"
-    } else if cfg!(target_os = "macos") {
-        "open"
-    } else {
-        "xdg-open"
-    };
+    #[cfg(windows)]
+    let program = windows_program("explorer.exe");
+    #[cfg(target_os = "macos")]
+    let program = "/usr/bin/open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let program = "xdg-open";
     let _ = command(program).arg(url).spawn();
 }
 

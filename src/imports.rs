@@ -6,9 +6,9 @@ use crate::otp::{Account, Algorithm, Error, Kind, MAX_COUNTER, Result, Spec, Uri
 
 const INVALID_EXPORT: &str = "Invalid Google Authenticator export.";
 
-/// Reads the text of a QR code in an image file.
 const NOT_FOUND: &str = "No readable QR code was found in the image.";
 
+/// Reads the text of a QR code in an image file.
 pub fn read_qr_image(bytes: &[u8]) -> Result<String> {
     read_qr(image::load_from_memory(bytes).map_err(|_| NOT_FOUND)?)
 }

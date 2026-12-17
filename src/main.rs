@@ -135,6 +135,14 @@ fn notice(message: &str) {
     });
 }
 
+/// Opens a dialog whose contents are set, without an earlier error or busy state.
+fn open_dialog(kind: DialogKind) {
+    let ui = window();
+    ui.set_dialog_error(SharedString::new());
+    ui.set_dialog_busy(false);
+    ui.set_dialog(kind);
+}
+
 fn close_dialog() {
     with(|app| {
         app.pending = None;
@@ -275,9 +283,7 @@ fn submit_password(password: String, confirm: String) {
         match with(|app| app.vault.as_ref().map(Vault::read)) {
             Some(Ok(data)) => Some(data),
             _ => {
-                ui.set_entry_error(
-                    "Could not access the vault. Check the file and try again.".into(),
-                );
+                ui.set_entry_error(VaultError::Io.message(false).into());
                 return;
             }
         }
@@ -309,9 +315,7 @@ fn submit_password(password: String, confirm: String) {
                             ui.set_vault_exists(true);
                             enter(accounts);
                         }
-                        _ => ui.set_entry_error(
-                            "Could not access the vault. Check the file and try again.".into(),
-                        ),
+                        _ => ui.set_entry_error(VaultError::Io.message(false).into()),
                     }
                 }
                 Err(error) => ui.set_entry_error(error.message(false).into()),
@@ -328,7 +332,7 @@ fn create_without_password() {
             window().set_vault_exists(true);
             enter(Vec::new());
         }
-        _ => notice("Could not access the vault. Check the file and try again."),
+        _ => notice(VaultError::Io.message(false)),
     }
 }
 
@@ -500,11 +504,8 @@ fn main() -> Result<(), slint::PlatformError> {
         )
     });
     ui.on_open_password(|mode| {
-        let ui = window();
-        ui.set_password_mode(mode);
-        ui.set_dialog_error(SharedString::new());
-        ui.set_dialog_busy(false);
-        ui.set_dialog(DialogKind::Password);
+        window().set_password_mode(mode);
+        open_dialog(DialogKind::Password);
     });
     ui.on_submit_dialog_password(|current, new, confirm| {
         submit_dialog_password(current.into(), new.into(), confirm.into())

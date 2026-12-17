@@ -21,8 +21,8 @@ use crate::otp::{Account, Algorithm, Kind, RecoveryCode, Spec, random_bytes};
 use crate::recovery::open_recovery;
 use crate::vault::{self, VaultError};
 use crate::{
-    DialogKind, PasswordMode, activate, background, close_dialog, notice, open_account_dialog,
-    save, show_secret, validate_new, window, with,
+    DialogKind, PasswordMode, activate, background, change_account, close_dialog, find_account,
+    notice, open_account_dialog, open_dialog, show_secret, validate_new, window, with,
 };
 
 /// The encrypted setup link and recovery codes of a protected account.
@@ -159,6 +159,11 @@ pub fn unlock(account: &Account, password: &str) -> Result<(Account, AccountKey)
         bytes: vault::derive(password, &sealed.salt, vault::ROUNDS),
         salt: sealed.salt.clone(),
     };
+    Ok((unseal(account, sealed, &key)?, key))
+}
+
+/// Decrypts a protected account with a key that is already derived.
+fn unseal(account: &Account, sealed: &Sealed, key: &AccountKey) -> Result<Account, VaultError> {
     let cipher = Aes256Gcm::new_from_slice(key.bytes.as_ref()).expect("32-byte key");
     let plaintext = Zeroizing::new(
         cipher
@@ -168,7 +173,7 @@ pub fn unlock(account: &Account, password: &str) -> Result<(Account, AccountKey)
     let payload: Payload = serde_json::from_slice(&plaintext).map_err(|_| VaultError::Damaged)?;
     let mut secret = Account::from_uri(&payload.uri).map_err(|_| VaultError::Damaged)?;
     secret.recovery = payload.recovery;
-    Ok((with_secret(account, &secret), key))
+    Ok(with_secret(account, &secret))
 }
 
 /// `plain` with the secret settings of `secret`. Everything else stays as `plain` has it,
@@ -225,6 +230,26 @@ pub fn change(account: &mut Account, f: impl FnOnce(&mut Account)) -> bool {
         *secret = changed;
         true
     })
+}
+
+/// Brings the decrypted copies back to what `accounts` holds, after a change made with
+/// `change` could not be saved.
+pub fn undo_unsaved(accounts: &[Account]) {
+    OPENED.with(|opened| {
+        opened.borrow_mut().retain(|id, (secret, key)| {
+            let restored = accounts
+                .iter()
+                .find(|a| &a.id == id)
+                .and_then(|a| unseal(a, a.locked.as_ref()?, key).ok());
+            match restored {
+                Some(account) => {
+                    *secret = account;
+                    true
+                }
+                None => false,
+            }
+        });
+    });
 }
 
 /// Forgets decrypted accounts, except those `keep` returns true for.
@@ -314,9 +339,7 @@ fn ask(account: &Account, then: Then) {
     ui.set_password_title(title.into());
     ui.set_password_detail(detail.into());
     ui.set_password_action(action.into());
-    ui.set_dialog_error(SharedString::new());
-    ui.set_dialog_busy(false);
-    ui.set_dialog(DialogKind::Password);
+    open_dialog(DialogKind::Password);
 }
 
 fn unlock_texts(
@@ -347,21 +370,12 @@ pub fn handles(mode: PasswordMode) -> bool {
 fn replace(account: Account) -> bool {
     // A decrypted copy may hold the old key.
     OPENED.with(|opened| opened.borrow_mut().remove(&account.id));
-    let accounts = with(|app| {
+    with(|app| {
         app.revealed.remove(&account.id);
         app.counter_codes.remove(&account.id);
-        app.accounts
-            .iter()
-            .map(|a| {
-                if a.id == account.id {
-                    account.clone()
-                } else {
-                    a.clone()
-                }
-            })
-            .collect()
     });
-    save(accounts)
+    let id = account.id.clone();
+    change_account(&id, |a| *a = account)
 }
 
 /// Submits the password dialog for an account password.
@@ -370,7 +384,7 @@ pub fn submit(current: String, new: String, confirm: String) {
     let Some((id, then)) = PURPOSE.with(|purpose| purpose.borrow().clone()) else {
         return close_dialog();
     };
-    let Some(account) = with(|app| app.accounts.iter().find(|a| a.id == id).cloned()) else {
+    let Some(account) = find_account(&id) else {
         return close_dialog();
     };
     let check = match then {
@@ -413,6 +427,10 @@ pub fn submit(current: String, new: String, confirm: String) {
                 Err(error) => return ui.set_dialog_error(error.message(false).into()),
             };
             close_dialog();
+            // Don't keep a decrypted account if the vault was locked in the meantime.
+            if find_account(&id).is_none() {
+                return;
+            }
             if let Some(key) = key {
                 let secret = account.clone();
                 OPENED.with(|opened| opened.borrow_mut().insert(id.clone(), (secret, key)));
@@ -487,6 +505,11 @@ mod tests {
         assert!(change(&mut changed, |a| a.counter += 1));
         assert_ne!(changed.locked, locked.locked);
         assert_eq!(view(&changed).counter, 6);
+        // A change that could not be saved is undone.
+        let saved = changed.clone();
+        assert!(change(&mut changed, |a| a.counter += 1));
+        undo_unsaved(std::slice::from_ref(&saved));
+        assert_eq!(view(&saved).counter, 6);
         clear();
         assert_eq!(view(&changed).counter, 0);
         assert!(!change(&mut changed, |a| a.counter += 1));

@@ -1,12 +1,12 @@
 //! The recovery-codes dialog: backup codes a service gives out, kept with each account.
 
-use std::fs;
-
 use slint::{ModelRc, SharedString, VecModel};
 
-use crate::files::{file_dialog, read_limited, save_location};
+use crate::files::{file_dialog, read_limited, save_location, write_private};
 use crate::otp::{self, Account, RecoveryCode};
-use crate::{DialogKind, RecoveryRow, copy_to_clipboard, save, window, with};
+use crate::{
+    DialogKind, RecoveryRow, copy_to_clipboard, find_account, open_dialog, save, window, with,
+};
 
 pub fn open_recovery(account: &Account) {
     with(|app| app.editing = Some(account.id.clone()));
@@ -19,18 +19,14 @@ pub fn open_recovery(account: &Account) {
     ui.set_recovery_account(label.into());
     ui.set_recovery_input(SharedString::new());
     ui.set_recovery_status(SharedString::new());
-    ui.set_dialog_error(SharedString::new());
     show_recovery_codes();
-    ui.set_dialog(DialogKind::Recovery);
+    open_dialog(DialogKind::Recovery);
 }
 
 /// The account whose recovery codes are open.
 fn recovery_account() -> Option<Account> {
-    with(|app| {
-        let id = app.editing.as_ref()?;
-        let account = app.accounts.iter().find(|a| &a.id == id)?;
-        Some(crate::protect::view(account).into_owned())
-    })
+    let account = find_account(&with(|app| app.editing.clone())?)?;
+    Some(crate::protect::view(&account).into_owned())
 }
 
 fn show_recovery_codes() {
@@ -144,7 +140,7 @@ pub fn save_recovery_codes() {
         text.push_str(if code.used { "  (used)\n" } else { "\n" });
     }
     let ui = window();
-    match fs::write(&path, text) {
+    match write_private(&path, &text) {
         Ok(()) => ui.set_recovery_status("Recovery codes saved to a text file.".into()),
         Err(_) => ui.set_dialog_error("Could not save the file.".into()),
     }

@@ -154,17 +154,39 @@ pub(crate) fn tick() {
         protect::retain(|id| app.revealed.contains_key(id) || app.editing.as_deref() == Some(id));
         let total = app.accounts.len();
         for (index, id) in app.shown.iter().enumerate() {
+            let Some(current) = app.rows.row_data(index) else {
+                continue;
+            };
+            // A hidden code has nothing to count down. A protected account's card can still
+            // change, when its decrypted copy is dropped.
+            if !current.visible && !current.locked && !app.revealed.contains_key(id) {
+                continue;
+            }
             let Some((position, account)) =
                 app.accounts.iter().enumerate().find(|(_, a)| &a.id == id)
             else {
                 continue;
             };
             let data = row(app, account, position, total, now);
-            if app.rows.row_data(index).as_ref() != Some(&data) {
+            if current != data {
                 app.rows.set_row_data(index, data);
             }
         }
     });
+}
+
+pub(crate) fn find_account(id: &str) -> Option<Account> {
+    with(|app| app.accounts.iter().find(|a| a.id == id).cloned())
+}
+
+/// Changes one account and saves the vault. Returns false when nothing was saved.
+pub(crate) fn change_account(id: &str, change: impl FnOnce(&mut Account)) -> bool {
+    let mut accounts = with(|app| app.accounts.clone());
+    let Some(account) = accounts.iter_mut().find(|a| a.id == id) else {
+        return false;
+    };
+    change(account);
+    save(accounts)
 }
 
 /// Saves `accounts` and shows them. Returns false when the vault could not be written.
@@ -179,6 +201,7 @@ pub(crate) fn save(accounts: Vec<Account>) -> bool {
     if saved {
         refresh();
     } else {
+        with(|app| protect::undo_unsaved(&app.accounts));
         notice("Could not save your changes.");
     }
     saved
@@ -210,7 +233,7 @@ pub(crate) const REVEAL_SECONDS: u64 = 10;
 /// Counter-based accounts generate their next code first.
 pub(crate) fn activate(id: &str) {
     let now = unix_now();
-    let Some(account) = with(|app| app.accounts.iter().find(|a| a.id == id).cloned()) else {
+    let Some(account) = find_account(id) else {
         return;
     };
     if protect::needs_password(&account, protect::Then::Reveal) {
@@ -251,7 +274,7 @@ pub(crate) fn activate(id: &str) {
 /// Double-clicking a card copies its current code without showing it. A counter-based
 /// account copies the code it last generated, and nothing if it has none yet.
 pub(crate) fn copy_code(id: &str) {
-    let Some(account) = with(|app| app.accounts.iter().find(|a| a.id == id).cloned()) else {
+    let Some(account) = find_account(id) else {
         return;
     };
     // A protected account asks for its password, then shows the code.
@@ -281,20 +304,10 @@ pub(crate) fn next_counter_code(account: &Account) -> Option<String> {
         return None;
     }
     let code = account.code(0);
-    let accounts = with(|app| {
-        app.accounts
-            .iter()
-            .map(|a| {
-                let mut a = a.clone();
-                if a.id == account.id {
-                    protect::change(&mut a, |a| a.counter += 1);
-                }
-                a
-            })
-            .collect()
-    });
     let previous = with(|app| app.counter_codes.insert(account.id.clone(), code.clone()));
-    if save(accounts) {
+    if change_account(&account.id, |a| {
+        protect::change(a, |a| a.counter += 1);
+    }) {
         return Some(code);
     }
     with(|app| match previous {
@@ -331,25 +344,20 @@ pub(crate) fn account_action(id: &str, action: &str) {
         "recovery" => open_recovery(&accounts[index]),
         "icon" => icons::open_picker(id),
         "always-show" => {
-            accounts[index].always_show = !accounts[index].always_show;
-            save(accounts);
+            change_account(id, |a| a.always_show = !a.always_show);
         }
         "secret" => {
             with(|app| app.editing = Some(id.to_owned()));
             if with(|app| app.vault.as_ref().is_some_and(Vault::is_protected)) {
                 // Showing the key always asks for the password first.
-                let ui = window();
-                ui.set_password_mode(PasswordMode::Reveal);
-                ui.set_dialog_error(SharedString::new());
-                ui.set_dialog_busy(false);
-                ui.set_dialog(DialogKind::Password);
+                window().set_password_mode(PasswordMode::Reveal);
+                open_dialog(DialogKind::Password);
             } else {
                 show_secret(id);
             }
         }
         "favorite" => {
-            accounts[index].favorite = !accounts[index].favorite;
-            save(accounts);
+            change_account(id, |a| a.favorite = !a.favorite);
         }
         "up" if index > 0 => {
             accounts.swap(index, index - 1);

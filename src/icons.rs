@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::LazyLock;
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
@@ -14,7 +15,7 @@ use image::{DynamicImage, ImageFormat, RgbaImage, imageops};
 
 use crate::files::{file_dialog, read_limited};
 use crate::graphics::{PACK, service_icon};
-use crate::{background, notice, save, with};
+use crate::{background, change_account, find_account, notice, open_dialog};
 
 const PACK_PREFIX: &str = "pack:";
 const NO_ICON: &str = "none";
@@ -31,6 +32,21 @@ fn simplify(text: &str) -> String {
         .collect()
 }
 
+/// The simplified title of each pack icon, in the order of `PACK`.
+static TITLES: LazyLock<Vec<String>> =
+    LazyLock::new(|| PACK.iter().map(|(_, title, ..)| simplify(title)).collect());
+
+/// Pack icons by file name and simplified title. Cards look their icon up often, so this
+/// is built once. The first icon in the pack wins when two share a name.
+static BY_NAME: LazyLock<HashMap<&str, &'static str>> = LazyLock::new(|| {
+    let mut names = HashMap::new();
+    for ((slug, ..), title) in PACK.iter().zip(TITLES.iter()) {
+        names.entry(*slug).or_insert(*slug);
+        names.entry(title.as_str()).or_insert(*slug);
+    }
+    names
+});
+
 /// The pack icon whose name or file name matches an issuer: the whole issuer first, then
 /// its first word, so "Google Workspace" finds Google. A first word needs three letters,
 /// so the "A" of "A Bank" finds nothing, while an issuer of just "X" still finds X.
@@ -43,12 +59,7 @@ pub fn matching(issuer: &str) -> Option<&'static str> {
         .into_iter()
         .map(|(text, shortest)| (simplify(text), shortest))
         .filter(|(key, shortest)| key.len() >= *shortest)
-        .map(|(key, _)| key)
-        .find_map(|key| {
-            PACK.iter()
-                .find(|(slug, title, ..)| *slug == key || simplify(title) == key)
-                .map(|(slug, ..)| *slug)
-        })
+        .find_map(|(key, _)| BY_NAME.get(key.as_str()).copied())
 }
 
 /// What an account card shows: a picture, a pack icon, or neither for the initial.
@@ -71,8 +82,9 @@ pub fn look(account: &crate::otp::Account) -> (Option<slint::Image>, Option<crat
 pub fn search(query: &str) -> Vec<crate::ServiceIcon> {
     let query = simplify(query);
     PACK.iter()
-        .filter(|(slug, title, ..)| slug.contains(&query) || simplify(title).contains(&query))
-        .map(service_icon)
+        .zip(TITLES.iter())
+        .filter(|((slug, ..), title)| slug.contains(&query) || title.contains(&query))
+        .map(|(icon, _)| service_icon(icon))
         .collect()
 }
 
@@ -144,7 +156,7 @@ thread_local! {
 
 /// Opens the icon picker for an account.
 pub fn open_picker(id: &str) {
-    let Some(account) = with(|app| app.accounts.iter().find(|a| a.id == id).cloned()) else {
+    let Some(account) = find_account(id) else {
         return;
     };
     PICKING.with(|picking| *picking.borrow_mut() = Some(id.to_owned()));
@@ -161,7 +173,7 @@ pub fn open_picker(id: &str) {
     ui.set_auto_icon(auto.unwrap_or_default());
     ui.set_icon_query(slint::SharedString::new());
     search_changed();
-    ui.set_dialog(crate::DialogKind::Icon);
+    open_dialog(crate::DialogKind::Icon);
 }
 
 /// Shows the pack icons matching the picker's search text.
@@ -214,11 +226,7 @@ pub fn choose(id: &str) {
 
 /// Sets an account's stored icon (see the module notes for its forms).
 pub fn set(id: &str, icon: String) {
-    let mut accounts = with(|app| app.accounts.clone());
-    if let Some(account) = accounts.iter_mut().find(|a| a.id == id) {
-        account.icon = icon;
-        save(accounts);
-    }
+    change_account(id, |account| account.icon = icon);
 }
 
 #[cfg(test)]
