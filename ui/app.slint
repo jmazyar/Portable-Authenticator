@@ -1021,6 +1021,35 @@ export component AppWindow inherits Window {
                                 }
                             }
 
+                            // About the app.
+                            VerticalLayout {
+                                padding-top: 28px;
+                                spacing: 4px;
+                                Text {
+                                    text: "Portable Authenticator";
+                                    font-size: 15px;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: "Two-factor codes, encrypted and offline, in one portable app.";
+                                    font-size: 13px;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: "Built with Rust and Slint by Javad Mazyar";
+                                    font-size: 13px;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                    horizontal-alignment: center;
+                                }
+                            }
+
                             Rectangle {
                                 height: 28px;
                             }
