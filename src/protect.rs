@@ -506,10 +506,11 @@ mod tests {
         assert_ne!(changed.locked, locked.locked);
         assert_eq!(view(&changed).counter, 6);
         // A change that could not be saved is undone.
-        let saved = changed.clone();
-        assert!(change(&mut changed, |a| a.counter += 1));
-        undo_unsaved(std::slice::from_ref(&saved));
-        assert_eq!(view(&saved).counter, 6);
+        let mut unsaved = changed.clone();
+        assert!(change(&mut unsaved, |a| a.counter += 1));
+        assert_eq!(view(&changed).counter, 7);
+        undo_unsaved(std::slice::from_ref(&changed));
+        assert_eq!(view(&changed).counter, 6);
         clear();
         assert_eq!(view(&changed).counter, 0);
         assert!(!change(&mut changed, |a| a.counter += 1));
