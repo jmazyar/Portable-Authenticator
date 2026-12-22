@@ -51,16 +51,41 @@ pub(crate) fn open_account_dialog(editing: Option<&Account>) {
             .into(),
     );
     ui.set_account_advanced(false);
-    ui.set_account_kind(0);
+    // Editing shows a counter-based account's counter, to bring it back in step.
+    let counter = editing.filter(|a| a.kind == Kind::Hotp);
+    ui.set_account_kind(i32::from(counter.is_some()));
     ui.set_account_algorithm(0);
     ui.set_account_digits(0);
     ui.set_account_period("30".into());
-    ui.set_account_counter("0".into());
+    let current = counter.map_or(0, |a| protect::view(a).counter);
+    ui.set_account_counter(current.to_string().into());
+    ui.set_account_counter_locked(counter.is_some_and(|a| !counter_readable(a)));
     open_dialog(DialogKind::Account);
 }
 
+/// Whether an account's counter can be read and changed: it has no password of its own,
+/// or that password was entered.
+fn counter_readable(account: &Account) -> bool {
+    account.locked.is_none() || protect::is_open(&account.id)
+}
+
+/// The counter typed in the edit dialog, when it differs from the account's. `None`
+/// leaves the counter as it is, as for time-based accounts and counters that can't be read.
+pub(crate) fn edited_counter(account: &Account, text: &str) -> Result<Option<u64>, &'static str> {
+    if account.kind != Kind::Hotp || !counter_readable(account) {
+        return Ok(None);
+    }
+    let counter = match text.trim().parse::<u64>() {
+        Ok(counter) if counter <= MAX_COUNTER => counter,
+        Ok(_) => return Err("The counter is too large."),
+        Err(_) => return Err("Enter the counter as a whole number, such as 0 or 12."),
+    };
+    let current = protect::view(account).counter;
+    Ok((counter != current).then_some(counter))
+}
+
 /// Ends the add-account dialog with the accounts that were read, or shows what went wrong.
-fn finish_import(result: Result<Vec<Account>, String>) {
+fn finish_import(result: Result<imports::Imported, String>) {
     match result {
         Ok(accounts) => {
             close_dialog();
@@ -86,11 +111,33 @@ pub(crate) fn save_account() {
             ui.set_dialog_error("Enter an account name.".into());
             return;
         }
-        close_dialog();
+        let Some(account) = find_account(&id) else {
+            return close_dialog();
+        };
+        let counter = match edited_counter(&account, &ui.get_account_counter()) {
+            Ok(counter) => counter,
+            Err(message) => {
+                ui.set_dialog_error(message.into());
+                return;
+            }
+        };
+        if counter.is_some() {
+            // A code generated for the old counter no longer applies.
+            with(|app| {
+                app.counter_codes.remove(&id);
+                app.revealed.remove(&id);
+            });
+        }
+        // Change the account while its decrypted copy is still held for the dialog.
         change_account(&id, |account| {
             account.name = name;
             account.issuer = issuer;
+            if let Some(counter) = counter {
+                // A protected account's counter is in its encrypted part.
+                protect::change(account, |a| a.counter = counter);
+            }
         });
+        close_dialog();
         return;
     }
     let key = ui.get_account_key();
@@ -102,7 +149,7 @@ pub(crate) fn save_account() {
 }
 
 /// Reads the accounts entered in the add-account dialog, without adding them.
-pub(crate) fn read_account_fields(ui: &AppWindow) -> otp::Result<Vec<Account>> {
+pub(crate) fn read_account_fields(ui: &AppWindow) -> otp::Result<imports::Imported> {
     let key = ui.get_account_key().to_string();
     if key.trim().to_lowercase().starts_with("otpauth") {
         imports::read_setup_links(&key)
@@ -129,8 +176,9 @@ pub(crate) fn read_account_fields(ui: &AppWindow) -> otp::Result<Vec<Account>> {
                 Kind::Hotp => ui.get_account_counter().trim().parse().unwrap_or(u64::MAX),
                 Kind::Totp => 0,
             },
+            ..Spec::default()
         })
-        .map(|a| vec![a])
+        .map(|a| vec![a].into())
     }
 }
 
@@ -149,12 +197,12 @@ pub(crate) fn verify_account() {
     }
 }
 
-pub(crate) fn show_verified(result: Result<Vec<Account>, String>) {
+pub(crate) fn show_verified(result: Result<imports::Imported, String>) {
     let ui = window();
     match result {
         Ok(accounts) => {
             ui.set_dialog_error(SharedString::new());
-            ui.set_account_preview(imports::preview(&accounts, unix_now()).into());
+            ui.set_account_preview(imports::preview(&accounts.accounts, unix_now()).into());
         }
         Err(error) => {
             ui.set_account_preview(SharedString::new());
@@ -189,7 +237,7 @@ pub(crate) fn download_qr(url: String, verify: bool) {
 }
 
 /// Reads a QR code pasted as a `data:image/...;base64,...` address.
-pub(crate) fn read_data_image(address: &str) -> otp::Result<Vec<Account>> {
+pub(crate) fn read_data_image(address: &str) -> otp::Result<imports::Imported> {
     use base64::Engine;
     let data = address
         .split_once(";base64,")
@@ -413,5 +461,42 @@ pub(crate) fn confirm_accepted() {
             });
             save(accounts);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn account(kind: Kind) -> Account {
+        Account::new(Spec {
+            name: "alex".into(),
+            secret: "JBSWY3DP".into(),
+            kind,
+            counter: 7,
+            ..Spec::default()
+        })
+        .unwrap()
+    }
+
+    #[test]
+    fn reads_an_edited_counter() {
+        let hotp = account(Kind::Hotp);
+        assert_eq!(edited_counter(&hotp, "7"), Ok(None));
+        assert_eq!(edited_counter(&hotp, " 12 "), Ok(Some(12)));
+        assert_eq!(edited_counter(&hotp, "0"), Ok(Some(0)));
+        assert_eq!(
+            edited_counter(&hotp, &MAX_COUNTER.to_string()),
+            Ok(Some(MAX_COUNTER))
+        );
+        for bad in ["", "-1", "1.5", "abc", "18446744073709551616"] {
+            assert!(edited_counter(&hotp, bad).is_err(), "{bad}");
+        }
+        assert!(edited_counter(&hotp, &(MAX_COUNTER + 1).to_string()).is_err());
+        // Time-based accounts have no counter to change.
+        assert_eq!(edited_counter(&account(Kind::Totp), "12"), Ok(None));
+        // A protected account's counter can't be changed without its password.
+        let locked = protect::protect(&hotp, "account password");
+        assert_eq!(edited_counter(&locked, "12"), Ok(None));
     }
 }

@@ -19,6 +19,9 @@ export struct AccountRow {
     timed: bool,
     period: int,
     remaining: int,
+    // The code after the current one, in a shown time-based code's last seconds;
+    // otherwise empty.
+    next: string,
     counter: string,
     favorite: bool,
     tone: int,
@@ -59,6 +62,13 @@ export component AccountCard inherits Surface {
     callback drag-started();
     callback drag-moved(length, length);
     callback drag-ended();
+
+    // Runs a menu action. The menu closes by itself after a click, but not after Return
+    // or Space, so it is closed here too.
+    function choose(name: string) {
+        root.action(name);
+        menu.close();
+    }
 
     drag-touch := TouchArea {
         enabled: root.draggable || root.dragging || root.enabled;
@@ -177,8 +187,9 @@ export component AccountCard inherits Surface {
             spacing: 8px;
             if root.account.code != "": Text {
                 text: root.account.code;
-                // Large codes shrink a little in narrow windows so eight digits fit.
-                font-size: root.small ? 20px : root.large ? (root.width < 420px ? 31px : 34px) : 27px;
+                // Large codes shrink a little in narrow windows so eight digits fit,
+                // and shrink a little more while the next code is shown beside them.
+                font-size: root.small ? 20px : root.large ? (root.width < 420px ? (root.account.next != "" ? 28px : 31px) : 34px) : 27px;
                 font-weight: 700;
                 letter-spacing: root.account.visible ? 2px : 0px;
                 color: root.account.visible ? Theme.text : Theme.muted;
@@ -199,10 +210,30 @@ export component AccountCard inherits Surface {
                     }
                 }
             }
-            if root.account.timed && root.account.visible: Text {
+            if root.account.timed && root.account.visible && root.account.next == "": Text {
                 text: root.remaining + "s";
                 color: root.progress;
                 vertical-alignment: center;
+            }
+            // In a code's last seconds, the code that follows, so an expiring one isn't used.
+            if root.account.timed && root.account.visible && root.account.next != "": VerticalLayout {
+                alignment: center;
+                spacing: 0px;
+                Text {
+                    text: "Next in " + root.remaining + "s";
+                    font-size: 11px;
+                    color: root.progress;
+                    horizontal-alignment: right;
+                }
+
+                Text {
+                    text: root.account.next;
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.muted;
+                    horizontal-alignment: right;
+                    accessible-label: "Next code " + root.account.next;
+                }
             }
             if !root.account.timed && root.account.code != "": Text {
                 text: "Next " + root.account.counter;
@@ -259,102 +290,122 @@ export component AccountCard inherits Surface {
         x: root.width - 222px;
         y: root.small ? 42px : 54px;
         width: 222px;
-        Surface {
-            background: Theme.raised;
-            border-radius: 12px;
-            drop-shadow-blur: 18px;
-            drop-shadow-color: Theme.shadow;
-            VerticalLayout {
-                padding: 6px;
-                spacing: 2px;
-                MenuItem {
-                    text: "Edit account";
-                    icon: Icons.edit;
-                    clicked => {
-                        root.action("edit");
-                    }
+        // Takes the keys while the menu is open: Escape closes it, and Tab or Down moves
+        // to the first item. The scope itself shows no ring, so opening the menu with the
+        // mouse shows none either.
+        FocusScope {
+            init => {
+                self.focus();
+            }
+            key-pressed(event) => {
+                if (event.text == Key.Escape) {
+                    menu.close();
+                    return accept;
                 }
-
-                MenuItem {
-                    text: "Show setup key";
-                    icon: Icons.qr;
-                    clicked => {
-                        root.action("secret");
-                    }
+                if (self.has-focus && (event.text == Key.Tab || event.text == Key.DownArrow)) {
+                    first-item.focus();
+                    return accept;
                 }
+                return reject;
+            }
 
-                MenuItem {
-                    text: "Change icon…";
-                    icon: Icons.picture;
-                    clicked => {
-                        root.action("icon");
+            Surface {
+                background: Theme.raised;
+                border-radius: 12px;
+                drop-shadow-blur: 18px;
+                drop-shadow-color: Theme.shadow;
+                VerticalLayout {
+                    padding: 6px;
+                    spacing: 2px;
+                    first-item := MenuItem {
+                        text: "Edit account";
+                        icon: Icons.edit;
+                        clicked => {
+                            root.choose("edit");
+                        }
                     }
-                }
 
-                if root.account.timed && !root.account.locked: MenuItem {
-                    text: root.account.always-show ? "Hide code until clicked" : "Always show code";
-                    icon: Icons.eye;
-                    clicked => {
-                        root.action("always-show");
+                    MenuItem {
+                        text: "Show setup key";
+                        icon: Icons.qr;
+                        clicked => {
+                            root.choose("secret");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: root.account.recovery-count > 0 ? "Recovery codes (" + root.account.recovery-count + ")" : "Recovery codes";
-                    icon: Icons.life-ring;
-                    clicked => {
-                        root.action("recovery");
+                    MenuItem {
+                        text: "Change icon…";
+                        icon: Icons.picture;
+                        clicked => {
+                            root.choose("icon");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: root.account.locked ? "Change password…" : "Set password…";
-                    icon: Icons.lock;
-                    clicked => {
-                        root.action(root.account.locked ? "change-password" : "set-password");
+                    if root.account.timed && !root.account.locked: MenuItem {
+                        text: root.account.always-show ? "Hide code until clicked" : "Always show code";
+                        icon: Icons.eye;
+                        clicked => {
+                            root.choose("always-show");
+                        }
                     }
-                }
 
-                if root.account.locked: MenuItem {
-                    text: "Remove password";
-                    icon: Icons.unlock;
-                    clicked => {
-                        root.action("remove-password");
+                    MenuItem {
+                        text: root.account.recovery-count > 0 ? "Recovery codes (" + root.account.recovery-count + ")" : "Recovery codes";
+                        icon: Icons.life-ring;
+                        clicked => {
+                            root.choose("recovery");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: root.account.favorite ? "Remove from favorites" : "Add to favorites";
-                    icon: Icons.star;
-                    clicked => {
-                        root.action("favorite");
+                    MenuItem {
+                        text: root.account.locked ? "Change password…" : "Set password…";
+                        icon: Icons.lock;
+                        clicked => {
+                            root.choose(root.account.locked ? "change-password" : "set-password");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: "Move up";
-                    icon: Icons.arrow-up;
-                    enabled: root.account.can-up;
-                    clicked => {
-                        root.action("up");
+                    if root.account.locked: MenuItem {
+                        text: "Remove password";
+                        icon: Icons.unlock;
+                        clicked => {
+                            root.choose("remove-password");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: "Move down";
-                    icon: Icons.arrow-down;
-                    enabled: root.account.can-down;
-                    clicked => {
-                        root.action("down");
+                    MenuItem {
+                        text: root.account.favorite ? "Remove from favorites" : "Add to favorites";
+                        icon: Icons.star;
+                        clicked => {
+                            root.choose("favorite");
+                        }
                     }
-                }
 
-                MenuItem {
-                    text: "Remove account";
-                    icon: Icons.trash;
-                    danger: true;
-                    clicked => {
-                        root.action("remove");
+                    MenuItem {
+                        text: "Move up";
+                        icon: Icons.arrow-up;
+                        enabled: root.account.can-up;
+                        clicked => {
+                            root.choose("up");
+                        }
+                    }
+
+                    MenuItem {
+                        text: "Move down";
+                        icon: Icons.arrow-down;
+                        enabled: root.account.can-down;
+                        clicked => {
+                            root.choose("down");
+                        }
+                    }
+
+                    MenuItem {
+                        text: "Remove account";
+                        icon: Icons.trash;
+                        danger: true;
+                        clicked => {
+                            root.choose("remove");
+                        }
                     }
                 }
             }

@@ -22,7 +22,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::Path;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use slint::{ComponentHandle, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
@@ -71,7 +71,7 @@ struct App {
     shown: Vec<String>,
     now: u64,
     clipboard: Option<arboard::Clipboard>,
-    copied: Option<String>,
+    copied: Option<zeroize::Zeroizing<String>>,
     /// The last code generated for each counter-based account this session.
     counter_codes: HashMap<String, String>,
     /// Accounts whose code was clicked, with the time until which it stays on screen.
@@ -84,6 +84,8 @@ struct App {
     pending: Option<Pending>,
     editing: Option<String>,
     backup: Option<String>,
+    /// When `auto_lock` last ran, to notice that the computer slept in between.
+    checked: u64,
 }
 
 thread_local! {
@@ -92,6 +94,14 @@ thread_local! {
 
 /// Set when the add-account dialog closes, to stop waiting for a screen snip.
 static SCAN_CANCELLED: AtomicBool = AtomicBool::new(false);
+
+/// When the window last had keyboard or mouse input, in Unix seconds.
+static LAST_INPUT: AtomicU64 = AtomicU64::new(0);
+/// Seconds without input before a protected vault locks; 0 never locks.
+static LOCK_AFTER: AtomicU64 = AtomicU64::new(0);
+/// A gap between two checks longer than this means the computer slept, and a vault set
+/// to lock after inactivity locks.
+const SLEEP_SECONDS: u64 = 120;
 
 /// Runs `f` with the app state. Never call it while a native dialog is open, since
 /// dialogs run a nested event loop that can call back into the app.
@@ -237,6 +247,7 @@ fn enter(accounts: Vec<Account>) {
         app.vault.as_ref().is_none_or(Vault::is_protected)
     });
     let ui = window();
+    LAST_INPUT.store(unix_now(), Ordering::Relaxed);
     ui.set_entry_error(SharedString::new());
     ui.set_protected(protected);
     ui.set_page(Page::Accounts);
@@ -345,6 +356,7 @@ fn lock() {
             app.counter_codes.clear();
             app.revealed.clear();
             protect::clear();
+            icons::clear();
             app.rows.set_vec(Vec::new());
             true
         }
@@ -362,6 +374,34 @@ fn lock() {
     ui.set_entry_error(SharedString::new());
     ui.set_vault_exists(true);
     ui.set_screen(Screen::Entry);
+}
+
+/// Locks a protected vault once it has had no input for the chosen time, or when the
+/// computer slept. Waits while a background job is running.
+fn auto_lock() {
+    let now = unix_now();
+    let ui = window();
+    let busy = ui.get_busy() || ui.get_dialog_busy() || ui.get_scanning();
+    let limit = LOCK_AFTER.load(Ordering::Relaxed);
+    let idle = now.saturating_sub(LAST_INPUT.load(Ordering::Relaxed));
+    let due = with(|app| {
+        let open = app
+            .vault
+            .as_ref()
+            .is_some_and(|v| v.is_unlocked() && v.is_protected());
+        let slept = app.checked != 0 && now.saturating_sub(app.checked) > limit.min(SLEEP_SECONDS);
+        let due = limit > 0 && open && (idle >= limit || slept);
+        // Remember a sleep until the vault can be locked.
+        if !(due && busy) {
+            app.checked = now;
+        }
+        due && !busy
+    });
+    if due {
+        // Don't leave a dialog's contents, such as a setup key, behind the lock screen.
+        close_dialog();
+        lock();
+    }
 }
 
 fn main() -> Result<(), slint::PlatformError> {
@@ -411,8 +451,28 @@ fn main() -> Result<(), slint::PlatformError> {
             pending: None,
             editing: None,
             backup: None,
+            checked: 0,
         });
     });
+    LOCK_AFTER.store(settings.lock_after_seconds(), Ordering::Relaxed);
+    LAST_INPUT.store(unix_now(), Ordering::Relaxed);
+    // Keys, clicks, scrolling and pointer moves count as activity for Lock after inactivity.
+    {
+        use slint::winit_030::{EventResult, WinitWindowAccessor, winit::event::WindowEvent};
+        ui.window().on_winit_window_event(|_, event| {
+            if matches!(
+                event,
+                WindowEvent::KeyboardInput { .. }
+                    | WindowEvent::MouseInput { .. }
+                    | WindowEvent::MouseWheel { .. }
+                    | WindowEvent::CursorMoved { .. }
+                    | WindowEvent::Touch(_)
+            ) {
+                LAST_INPUT.store(unix_now(), Ordering::Relaxed);
+            }
+            EventResult::Propagate
+        });
+    }
 
     ui.on_submit_password(|password, confirm| submit_password(password.into(), confirm.into()));
     ui.on_continue_without_password(|| {
@@ -482,6 +542,13 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_copy_code(|id| copy_code(&id));
     ui.on_verify_account(verify_account);
     ui.on_card_size_changed(|choice| change_setting(|s| s.set_card_size_choice(choice)));
+    ui.on_auto_lock_changed(|choice| {
+        let mut chosen = Settings::default();
+        chosen.set_auto_lock_choice(choice);
+        LOCK_AFTER.store(chosen.lock_after_seconds(), Ordering::Relaxed);
+        LAST_INPUT.store(unix_now(), Ordering::Relaxed);
+        change_setting(|s| s.set_auto_lock_choice(choice));
+    });
     ui.on_scan_screen(scan_screen);
     // Menu actions run once the menu has closed: closing it gives keyboard focus back to
     // the card list, which would take it from a dialog the action opens.
@@ -550,7 +617,10 @@ fn main() -> Result<(), slint::PlatformError> {
     }
 
     let ticker = Timer::default();
-    ticker.start(TimerMode::Repeated, Duration::from_millis(250), tick);
+    ticker.start(TimerMode::Repeated, Duration::from_millis(250), || {
+        auto_lock();
+        tick();
+    });
 
     let result = ui.run();
     clear_clipboard();

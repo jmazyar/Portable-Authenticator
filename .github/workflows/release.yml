@@ -2,7 +2,7 @@ name: Build/Release
 
 # Started by hand from the Actions tab: pick the branch, the tag, the platforms, and
 # whether to publish a release, only build the files, or only run the checks. Checks
-# (formatting, Clippy, a Windows type-check and the tests) and screenshots are optional.
+# (formatting, Clippy for Linux and Windows, and the tests) and screenshots are optional.
 on:
   workflow_dispatch:
     inputs:
@@ -19,7 +19,7 @@ on:
           - Checks only
         default: Publish release
       check:
-        description: Run checks (formatting, Clippy, Windows type-check, tests). A release waits for them to pass.
+        description: Run checks (formatting, Clippy for Linux and Windows, tests). A release waits for them to pass.
         type: boolean
         default: false
       screenshots:
@@ -54,8 +54,9 @@ on:
 permissions:
   contents: read
 
+# Releases run one at a time; builds and checks run whenever they are started.
 concurrency:
-  group: release
+  group: ${{ inputs.mode == 'Publish release' && 'release' || format('run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 env:
@@ -151,31 +152,35 @@ jobs:
             echo "### $MODE: ${tag:-development build}"
             echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
             [[ "$build" == true ]] && echo "Platforms: $(jq -r '[.include[].name] | join(", ")' <<< "$matrix")."
-            [[ "$CHECK" == true ]] && echo 'Checks: formatting, Clippy, Windows type-check, tests.'
+            [[ "$CHECK" == true ]] && echo 'Checks: formatting, Clippy for Linux and Windows, tests.'
             [[ "$SCREENSHOTS" == true ]] && echo "Screenshots: ${SHOTS:-all}."
             true
           } >> "$GITHUB_STEP_SUMMARY"
 
-  # Formatting, Clippy, a Windows type-check and the tests, when selected.
+  # Formatting, Clippy on Linux and Windows code, and the tests, when selected.
   check:
     needs: plan
     if: inputs.check
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: clippy, rustfmt
           targets: x86_64-pc-windows-msvc
+      # Shared with the screenshots job: both build the same development profile.
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-dev
       - run: sudo apt-get update && sudo apt-get install -y libfontconfig1-dev libfreetype-dev
 
       - name: Formatting
         run: cargo fmt --check
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Windows type-check
-        run: cargo check --locked --release --target x86_64-pc-windows-msvc
+      - name: Clippy for Windows
+        run: cargo clippy --locked --target x86_64-pc-windows-msvc -- -D warnings
       - name: Tests
         run: cargo test --locked
 
@@ -184,10 +189,13 @@ jobs:
     needs: plan
     if: inputs.screenshots
     runs-on: ubuntu-24.04
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: linux-dev
       # Screenshots use Inter, close to the system UI fonts the app gets on Windows and macOS.
       - name: Install libraries and fonts
         run: |
@@ -200,8 +208,10 @@ jobs:
           SHOTS: ${{ inputs.shots }}
         run: |
           mkdir -p screenshots
+          # A development build: its dependencies are optimized (see Cargo.toml), and it
+          # compiles much faster than the size-optimized release profile.
           # shellcheck disable=SC2086 # the names are split on spaces on purpose
-          cargo run --release --locked --example screenshots -- screenshots $SHOTS
+          cargo run --locked --example screenshots -- screenshots $SHOTS
       - uses: actions/upload-artifact@v4
         with:
           name: screenshots
@@ -215,6 +225,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
       # The tag sets the version the app reports. Without a tag it stays 0.0.0, which the

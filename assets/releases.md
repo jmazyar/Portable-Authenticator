@@ -4,7 +4,7 @@ The [Build/Release workflow](../.github/workflows/release.yml) builds the downlo
 
 ## Make a release
 
-1. Push the commit you want to release. If the UI changed, run Build/Release first with **Checks only** and **Render screenshots**, then copy the screenshots it attaches into `assets/screenshots/`.
+1. Push the commit you want to release. If the UI changed, run Build/Release first with **Checks only** and **Render screenshots**, with **Shots** set to `unlock accounts accounts-light add-account icon-picker secret recovery settings`, the images the README shows, then copy them into `assets/screenshots/`.
 2. On GitHub, open **Actions → Build/Release → Run workflow**.
 3. Fill in the form:
 
@@ -13,7 +13,7 @@ The [Build/Release workflow](../.github/workflows/release.yml) builds the downlo
    | Use workflow from | The branch to build, usually `main`. |
    | Tag | For example `v0.1` or `v1.1.0`. Required to publish. Missing numbers count as zero: `v0.1` builds as version 0.1.0, while the tag and release keep the name `v0.1`. A suffix such as `v1.1.0-beta.1` marks the release as a pre-release. With **Build only** it can stay empty. |
    | What to do | **Publish release** tags the commit and publishes the release right away. **Build only** keeps the files as workflow artifacts and creates no tag or release. **Checks only** builds nothing and runs only the checks or screenshots selected. |
-   | Run checks | Formatting, Clippy, a Windows type-check, and the tests. With **Publish release**, nothing is published unless they pass. |
+   | Run checks | Formatting, Clippy for the Linux and Windows code, and the tests. With **Publish release**, nothing is published unless they pass. |
    | Render screenshots | Renders the screens named in **Shots**, or all of them when it's empty, and attaches them to the run as `screenshots`. |
    | Platform checkboxes | The builds to include. The downloads table lists only the files that were built. |
 

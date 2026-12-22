@@ -22,6 +22,9 @@ const MAX_SIZE: u32 = 16_000;
 const THEMES: [&str; 3] = ["system", "light", "dark"];
 /// Card sizes, in the order of the Card size setting.
 const CARD_SIZES: [&str; 3] = ["small", "medium", "large"];
+/// Minutes without input before a protected vault locks, in the order of the Lock after
+/// inactivity setting. 0 never locks.
+const LOCK_MINUTES: [u64; 4] = [0, 1, 5, 15];
 
 fn executable_dir() -> Option<PathBuf> {
     let exe = plain(std::env::current_exe().ok()?.canonicalize().ok()?);
@@ -43,7 +46,7 @@ fn app_dir() -> Option<PathBuf> {
 }
 
 /// The data folder beside the app. It is created when the first file is written.
-fn data_dir() -> PathBuf {
+pub(crate) fn data_dir() -> PathBuf {
     app_dir()
         .unwrap_or_else(|| PathBuf::from("."))
         .join(DATA_FOLDER)
@@ -94,6 +97,8 @@ pub struct Settings {
     pub maximized: bool,
     /// One of `CARD_SIZES`.
     pub card_size: String,
+    /// One of `LOCK_MINUTES`.
+    pub lock_after_minutes: u64,
 }
 
 impl Default for Settings {
@@ -108,6 +113,7 @@ impl Default for Settings {
             window_height: None,
             maximized: false,
             card_size: CARD_SIZES[1].into(),
+            lock_after_minutes: 0,
         }
     }
 }
@@ -148,6 +154,24 @@ impl Settings {
             .copied()
             .unwrap_or(CARD_SIZES[1])
             .into();
+    }
+
+    /// The Lock after inactivity choice as an index into `LOCK_MINUTES`. Unknown values
+    /// mean off.
+    pub fn auto_lock_choice(&self) -> i32 {
+        LOCK_MINUTES
+            .iter()
+            .position(|m| *m == self.lock_after_minutes)
+            .unwrap_or(0) as i32
+    }
+
+    pub fn set_auto_lock_choice(&mut self, choice: i32) {
+        self.lock_after_minutes = LOCK_MINUTES.get(choice as usize).copied().unwrap_or(0);
+    }
+
+    /// Seconds without input before a protected vault locks; 0 never locks.
+    pub fn lock_after_seconds(&self) -> u64 {
+        LOCK_MINUTES[self.auto_lock_choice() as usize] * 60
     }
 
     /// Shows the settings in the window.
@@ -192,6 +216,7 @@ impl Settings {
         ui.set_check_updates(self.check_for_updates);
         ui.set_start_minimized(self.start_minimized);
         ui.set_card_size(self.card_size_choice());
+        ui.set_auto_lock(self.auto_lock_choice());
     }
 }
 
@@ -209,7 +234,7 @@ fn update_settings(change: impl FnOnce(&mut Settings)) -> bool {
         if let Some(folder) = path.parent() {
             fs::create_dir_all(folder)?;
         }
-        fs::write(&path, text + "\n")
+        crate::files::write_atomic(&path, (text + "\n").as_bytes())
     };
     serde_json::to_string_pretty(&settings).is_ok_and(|text| write(text).is_ok())
 }
@@ -299,5 +324,21 @@ mod tests {
         assert_eq!(settings.card_size, "large");
         settings.set_card_size_choice(7);
         assert_eq!(settings.card_size, "medium");
+        assert_eq!(
+            (settings.auto_lock_choice(), settings.lock_after_seconds()),
+            (0, 0)
+        );
+        let mut settings: Settings = serde_json::from_str(r#"{"lock-after-minutes":5}"#).unwrap();
+        assert_eq!(
+            (settings.auto_lock_choice(), settings.lock_after_seconds()),
+            (2, 300)
+        );
+        settings.set_auto_lock_choice(3);
+        assert_eq!(settings.lock_after_minutes, 15);
+        settings.set_auto_lock_choice(-1);
+        assert_eq!(settings.lock_after_seconds(), 0);
+        // A value the setting doesn't offer means off.
+        let settings: Settings = serde_json::from_str(r#"{"lock-after-minutes":7}"#).unwrap();
+        assert_eq!(settings.lock_after_seconds(), 0);
     }
 }

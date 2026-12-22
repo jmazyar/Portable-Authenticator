@@ -1,5 +1,5 @@
 import { Theme, ThemeMode, Icons } from "theme.slint";
-import { Brand, Checkbox, Divider, Field, FilledButton, Icon, IconButton, OutlineButton, SearchField, Segmented, SettingRow, Surface, SwitchRow, TextBox, TextButton } from "widgets.slint";
+import { Activator, Brand, Checkbox, Divider, Field, FilledButton, Icon, IconButton, OutlineButton, SearchField, Segmented, SettingRow, Surface, SwitchRow, TextBox, TextButton } from "widgets.slint";
 import { AccountCard, AccountRow } from "account-card.slint";
 import { BottomNavItem, Heading, NavItem } from "navigation.slint";
 import { IconOption, ServiceGlyph, ServiceIcon } from "service-icons.slint";
@@ -15,6 +15,14 @@ export enum PasswordMode { set, change, remove, backup, reveal, account-set, acc
 export struct RecoveryRow {
     code: string,
     used: bool,
+}
+
+// The large title at the top of a dialog.
+component DialogTitle inherits Text {
+    font-size: 22px;
+    font-weight: 700;
+    color: Theme.text;
+    wrap: word-wrap;
 }
 
 export component AppWindow inherits Window {
@@ -66,6 +74,8 @@ export component AppWindow inherits Window {
     in-out property <int> account-digits;
     in-out property <string> account-period;
     in-out property <string> account-counter;
+    // Editing a protected account whose counter can't be read without its password.
+    in property <bool> account-counter-locked;
     // The code shown by Verify. Cleared when the key or its settings change.
     in-out property <string> account-preview;
     callback verify-account();
@@ -150,6 +160,14 @@ export component AppWindow inherits Window {
         root.card-size-changed(card-size);
     }
 
+    // Locks a protected vault without input for a while: 0 off, 1, 2 and 3 after 1, 5 and
+    // 15 minutes.
+    in-out property <int> auto-lock;
+    callback auto-lock-changed(int);
+    changed auto-lock => {
+        root.auto-lock-changed(auto-lock);
+    }
+
     in property <string> recovery-account;
     in property <[RecoveryRow]> recovery-codes;
     in-out property <string> recovery-input;
@@ -193,8 +211,10 @@ export component AppWindow inherits Window {
     private property <bool> wide: root.width >= 820px;
     // Dialogs drop icons and shorten labels below this width so nothing is cropped.
     private property <bool> narrow-dialog: root.width < 440px;
-    // Bumped by Ctrl+F to focus the search field.
+    // Bumped by Ctrl+F to focus the search field. search-handled is the last request
+    // that focused it, so coming back from Settings doesn't focus it again.
     private property <int> search-request;
+    private property <int> search-handled;
     private property <bool> for-account: root.password-mode == PasswordMode.account-set || root.password-mode == PasswordMode.account-change || root.password-mode == PasswordMode.account-remove || root.password-mode == PasswordMode.account-unlock;
     private property <bool> asks-current: root.password-mode != PasswordMode.set && root.password-mode != PasswordMode.account-set;
     private property <bool> asks-new: root.password-mode == PasswordMode.set || root.password-mode == PasswordMode.change || root.password-mode == PasswordMode.account-set || root.password-mode == PasswordMode.account-change;
@@ -494,10 +514,12 @@ export component AppWindow inherits Window {
                             private property <int> search-request: root.search-request;
                             changed search-request => {
                                 search.focus();
+                                root.search-handled = root.search-request;
                             }
                             init => {
-                                if (root.search-request > 0) {
+                                if (root.search-request > root.search-handled) {
                                     search.focus();
+                                    root.search-handled = root.search-request;
                                 }
                             }
                             HorizontalLayout {
@@ -506,7 +528,8 @@ export component AppWindow inherits Window {
                                     horizontal-stretch: 1;
                                     title: root.page == Page.favorites ? "Favorites" : "All accounts";
                                     size: root.width < 480px ? 26px : 34px;
-                                    subtitle: root.accounts.length + (root.accounts.length == 1 ? " account" : " accounts");
+                                    // While searching all accounts, "2 of 20 accounts".
+                                    subtitle: root.page == Page.accounts && root.query != "" ? root.accounts.length + " of " + root.account-count + (root.account-count == 1 ? " account" : " accounts") : root.accounts.length + (root.accounts.length == 1 ? " account" : " accounts");
                                 }
 
                                 VerticalLayout {
@@ -843,6 +866,48 @@ export component AppWindow inherits Window {
                                             root.lock();
                                         }
                                     }
+                                    if root.protected: Divider { }
+                                    if root.protected: Rectangle {
+                                        accessible-role: groupbox;
+                                        accessible-label: "Lock after inactivity";
+                                        VerticalLayout {
+                                            padding-left: 16px;
+                                            padding-right: 12px;
+                                            padding-top: 11px;
+                                            padding-bottom: 12px;
+                                            spacing: 10px;
+                                            HorizontalLayout {
+                                                spacing: 16px;
+                                                Icon {
+                                                    y: (parent.height - self.height) / 2;
+                                                    commands: Icons.shield;
+                                                    color: Theme.accent;
+                                                }
+
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    spacing: 3px;
+                                                    Text {
+                                                        text: "Lock after inactivity";
+                                                        font-size: 15px;
+                                                        color: Theme.text;
+                                                    }
+
+                                                    Text {
+                                                        text: "Lock the vault when the app goes unused for a while, or after the computer sleeps.";
+                                                        font-size: 13px;
+                                                        color: Theme.muted;
+                                                        wrap: word-wrap;
+                                                    }
+                                                }
+                                            }
+
+                                            Segmented {
+                                                options: ["Off", "1 min", "5 min", "15 min"];
+                                                selected <=> root.auto-lock;
+                                            }
+                                        }
+                                    }
                                     if !root.protected: SettingRow {
                                         icon: Icons.key;
                                         title: "Set vault password";
@@ -931,7 +996,7 @@ export component AppWindow inherits Window {
 
                                     Divider { }
                                     SwitchRow {
-                                        icon: Icons.download;
+                                        icon: Icons.chevron-down;
                                         title: "Start minimized";
                                         subtitle: "Open in the taskbar instead of on screen.";
                                         checked <=> root.start-minimized;
@@ -1122,7 +1187,13 @@ export component AppWindow inherits Window {
         }
     }
 
+    // Takes the keys while a dialog is open, so Escape closes it and typing doesn't
+    // reach the page behind. A field that focuses itself in the dialog still wins, as
+    // the dialog's content is created after this.
     if root.dialog != DialogKind.none: FocusScope {
+        init => {
+            self.focus();
+        }
         key-pressed(event) => {
             if (event.text == Key.Escape) {
                 root.cancel-dialog();
@@ -1154,12 +1225,8 @@ export component AppWindow inherits Window {
 
                     if root.dialog == DialogKind.confirm: VerticalLayout {
                         spacing: 14px;
-                        Text {
+                        DialogTitle {
                             text: root.confirm-title;
-                            font-size: 22px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            wrap: word-wrap;
                         }
 
                         Text {
@@ -1191,12 +1258,8 @@ export component AppWindow inherits Window {
 
                     if root.dialog == DialogKind.password: VerticalLayout {
                         spacing: 0px;
-                        Text {
+                        DialogTitle {
                             text: root.for-account ? root.password-title : root.password-mode == PasswordMode.set ? "Set vault password" : root.password-mode == PasswordMode.change ? "Change vault password" : root.password-mode == PasswordMode.remove ? "Remove vault password?" : root.password-mode == PasswordMode.reveal ? "Show setup key" : "Open encrypted backup";
-                            font-size: 22px;
-                            font-weight: 700;
-                            color: Theme.text;
-                            wrap: word-wrap;
                         }
 
                         if root.for-account && root.password-detail != "": VerticalLayout {
@@ -1305,11 +1368,8 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         VerticalLayout {
                             spacing: 4px;
-                            Text {
+                            DialogTitle {
                                 text: "Choose an icon";
-                                font-size: 22px;
-                                font-weight: 700;
-                                color: Theme.text;
                             }
 
                             Text {
@@ -1404,6 +1464,14 @@ export component AppWindow inherits Window {
                                     accessible-role: button;
                                     accessible-label: choice.title;
                                     accessible-action-default => { root.icon-chosen(choice.slug); }
+                                    Activator {
+                                        radius: 10px;
+                                        outset: 0px;
+                                        activated => {
+                                            root.icon-chosen(choice.slug);
+                                        }
+                                    }
+
                                     ServiceGlyph {
                                         y: 10px;
                                         width: 26px;
@@ -1446,11 +1514,8 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         VerticalLayout {
                             spacing: 4px;
-                            Text {
+                            DialogTitle {
                                 text: "Setup key";
-                                font-size: 22px;
-                                font-weight: 700;
-                                color: Theme.text;
                             }
 
                             Text {
@@ -1546,11 +1611,8 @@ export component AppWindow inherits Window {
                         spacing: 12px;
                         VerticalLayout {
                             spacing: 4px;
-                            Text {
+                            DialogTitle {
                                 text: "Recovery codes";
-                                font-size: 22px;
-                                font-weight: 700;
-                                color: Theme.text;
                             }
 
                             Text {
@@ -1612,14 +1674,16 @@ export component AppWindow inherits Window {
                                             font-size: 15px;
                                             vertical-alignment: center;
                                             horizontal-stretch: 1;
-                                            color: code.used ? Theme.disabled : Theme.text;
+                                            // Muted rather than the disabled color, so a used code stays readable.
+                                            color: code.used ? Theme.muted : Theme.text;
+                                            opacity: code.used ? 0.8 : 1;
                                             overflow: elide;
                                         }
 
                                         if code.used: Text {
                                             text: "Used";
                                             font-size: 12px;
-                                            color: Theme.disabled;
+                                            color: Theme.muted;
                                             vertical-alignment: center;
                                         }
                                         IconButton {
@@ -1714,11 +1778,8 @@ export component AppWindow inherits Window {
 
                     if root.dialog == DialogKind.account: VerticalLayout {
                         spacing: 14px;
-                        Text {
+                        DialogTitle {
                             text: root.account-editing ? "Edit account" : "Add an account";
-                            font-size: 22px;
-                            font-weight: 700;
-                            color: Theme.text;
                         }
 
                         if !root.account-editing: HorizontalLayout {
@@ -1777,6 +1838,25 @@ export component AppWindow inherits Window {
                             }
                         }
 
+                        // Counter-based accounts can be brought back in step with their service.
+                        if root.account-editing && root.account-kind == 1: VerticalLayout {
+                            spacing: 6px;
+                            Field {
+                                label: "Counter";
+                                enabled: !root.account-counter-locked;
+                                text <=> root.account-counter;
+                                accepted => {
+                                    root.save-account();
+                                }
+                            }
+
+                            Text {
+                                text: root.account-counter-locked ? "Enter the account password to change its counter." : "Change it only if codes stop working because the counter is out of step.";
+                                font-size: 12px;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                        }
                         if !root.account-editing: HorizontalLayout {
                             alignment: start;
                             TextButton {

@@ -39,21 +39,21 @@
 
 ## Features
 
-- Time-based (TOTP) and counter-based (HOTP) codes with SHA-1, SHA-256, or SHA-512 and six to nine digits.
-- Add accounts from a Base32 key, an `otpauth://` link, a QR image, a QR code on screen, or a Google Authenticator transfer.
-- Codes stay hidden until you click them, then show and copy. Choose **Always show code** for accounts you use often.
+- Time-based (TOTP) and counter-based (HOTP) codes with SHA-1, SHA-256, or SHA-512 and six to nine digits, and Steam Guard's five-letter codes.
+- Add accounts from a Base32 key, an `otpauth://` link, a QR image, a QR code on screen, or a Google Authenticator transfer, or import the unencrypted export of Aegis, 2FAS, or andOTP.
+- Codes stay hidden until you click them, then show and copy. Choose **Always show code** for accounts you use often. In a code's last five seconds, the next code appears beside it.
 - **Show setup key** displays an account's key and QR code, to add it to another authenticator.
 - An optional password for single accounts, on top of the vault password, and an icon for each account: one of 436 built-in service icons, found from the issuer automatically, or a picture of your choice.
 - Recovery codes for each account, kept encrypted in the vault: paste or import them, copy one, mark it used, or save the list to a file.
 - Search, favorites, renaming, and drag-and-drop reordering.
 - Encrypted backups, plain-text export of setup links, and import of both.
-- Optional password: create a vault without one, and add or remove a password later.
+- Optional password: create a vault without one, and add or remove a password later. A protected vault can lock itself after 1, 5, or 15 minutes without use.
 - Light and dark themes that follow your system, or a fixed choice.
 - Options to keep the window on top of other windows and to start minimized.
 - Automatic updates from GitHub releases, checked against their published checksums.
 - Copied codes are kept out of clipboard history and cloud clipboard sync, and cleared after 30 seconds.
 - Keyboard shortcuts: **Ctrl+F** search, **Ctrl+N** add an account, **Ctrl+L** lock, **Ctrl+1**, **2**, **3** small, medium, or large cards (**Cmd** on macOS).
-- One copy at a time: opening the app again brings the running window to the front.
+- One copy at a time for each folder: opening the app again brings the running window to the front, while a copy in another folder runs on its own with its own vault.
 - A single small executable that draws its window without a GPU, so it also runs in virtual machines and remote sessions.
 
 ## Download
@@ -74,13 +74,15 @@ Put the file in a folder you can write to, then open it. The files are unsigned:
 
 ## Using the app
 
-- **Add account** accepts a Base32 key, an `otpauth://` link, a QR image, a QR image pasted as a `data:image/...;base64,` address, or the `https://` address of a QR image, which the app downloads (up to 5 MB). It also reads Google Authenticator transfer links and QR images. Import each QR image of a multi-image transfer. **Verify** checks the key and shows its current code, or a counter-based account's code for the starting counter, without adding the account.
-- When an imported account has the same issuer and name as one in the vault, its name gets a number, such as **alex (2)**. Accounts already in the vault are skipped.
+- **Add account** accepts a Base32 key, an `otpauth://` link, a QR image, a QR image pasted as a `data:image/...;base64,` address, or the `https://` address of a QR image, which the app downloads (up to 5 MB). It also reads Google Authenticator transfer links and QR images. Import each QR image of a multi-image transfer. Accounts in a transfer that can't be read are skipped, and the app says how many. **Verify** checks the key and shows its current code, or a counter-based account's code for the starting counter, without adding the account.
+- When an imported account has the same issuer and name as one in the vault, its name gets a number, such as **alex (2)**. Accounts already in the vault, with the same key and settings under any name, are skipped.
+- Steam Guard accounts show five-letter codes. They are read from links with `encoder=steam`, as other authenticators export them, and exported the same way.
 - **Scan screen** in the same dialog reads a QR code shown on screen, such as on a website's two-factor setup page. Select the area with the code using your system's screenshot tool: the Snipping Tool overlay on Windows, the area selection on macOS, or your desktop's screenshot dialog on Linux. The capture is used only for the scan; the app clears it from the clipboard. On macOS, allow **Screen Recording** for the app the first time. On Windows, the Snipping Tool may also keep its own copy if its automatic saving is on.
-- **Vault settings → Import setup links** reads a text file with one setup link per line. Blank lines and lines beginning with `#` are ignored.
+- **Vault settings → Import setup links** reads a text file with one setup link per line. Blank lines and lines beginning with `#` are ignored. It also reads the JSON export of Aegis (exported without encryption), 2FAS (a `.2fas` backup saved without a password), and andOTP (a plain JSON backup). Account types the app doesn't support, such as mOTP, are skipped and counted.
 - Codes are hidden until you click them. Clicking a hidden code, or its button, shows the current code for 10 seconds. On a counter-based account it generates the next code and saves the new counter first. While a code is shown, clicking it copies it again. Double-clicking a card copies its current code without showing it; a counter-based account copies the code it last generated.
 - **Copy codes automatically**, on by default in **Vault settings**, copies a code as soon as you click to show it. Copied codes are kept out of Windows clipboard history and cloud sync, and out of clipboard managers on macOS and Linux that honor the request. They are cleared from the clipboard after 30 seconds.
-- **Always show code** in the account menu keeps a time-based account's code visible, with its countdown.
+- **Always show code** in the account menu keeps a time-based account's code visible, with its countdown. In the last five seconds before a shown code changes, the next code appears small beside it, so a code about to expire isn't used.
+- **Edit account** on a counter-based account also shows its counter. If its codes stop working because the counter got out of step with the service, for example after generating codes elsewhere, set the counter to the service's value. An account with its own password asks for that password first.
 - **Show setup key** in the account menu shows the account's key, grouped in fours, and its QR code, so you can add the account to another authenticator. **Copy key** and **Copy link** copy the key or the full `otpauth://` link. A protected vault asks for its password first, and an account with its own password asks for that one.
 - The menu on each account also lets you edit, star, move, or remove it. Search matches account names and issuers.
 - **Set password…** in the account menu gives one account its own password. Its key and recovery codes stay encrypted, in the vault file and in memory, until you enter that password to show a code, see the setup key, edit the account, or open its recovery codes. The code is hidden again after 10 seconds. **Export setup links** leaves such accounts out and names them; encrypted backups keep them encrypted.
@@ -91,6 +93,7 @@ Put the file in a folder you can write to, then open it. The files are unsigned:
 - **Start minimized** opens the app in the taskbar. The `--minimized` argument does the same for one start, for example in a startup shortcut.
 - **Check for updates**, on by default, asks GitHub for a newer release a few seconds after the app starts. When one is available, a banner offers **Update**. The app downloads the file for your computer, checks it against the release's SHA-256 checksums, replaces itself, and restarts. **Vault settings** shows the version and has **Check now**. Apart from downloading a QR image from an address you enter, this is the only time the app uses the network; it runs the system `curl`, included in Windows 10 and later, macOS, and most Linux desktops. Development builds don't check.
 - **Vault settings** also saves encrypted backups, imports them, exports setup links, and sets, changes, or removes the vault password.
+- **Lock after inactivity** in **Vault settings**, off by default, locks a vault that has a password once the app has had no keyboard or mouse input for 1, 5, or 15 minutes, and after the computer has slept for that long or more than two minutes. It waits for work in progress, such as an unlock or import, to finish. **Lock vault** and **Ctrl+L** lock it at any time.
 
 ## Where the vault is kept
 

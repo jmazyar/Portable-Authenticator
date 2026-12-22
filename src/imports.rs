@@ -1,10 +1,20 @@
-//! Reading accounts from setup links, Google Authenticator transfers and QR images.
+//! Reading accounts from setup links, Google Authenticator transfers, QR images, and the
+//! plain exports of Aegis, 2FAS and andOTP.
 
 use base64::Engine;
+use serde_json::Value as Json;
 
-use crate::otp::{Account, Algorithm, Error, Kind, MAX_COUNTER, Result, Spec, Uri, encode_secret};
+use crate::otp::{
+    Account, Algorithm, Error, Kind, MAX_COUNTER, Result, Spec, Uri, encode_secret, strip_issuer,
+};
 
 const INVALID_EXPORT: &str = "Invalid Google Authenticator export.";
+const NO_ACCOUNTS: &str = "No accounts were found.";
+const NONE_READABLE: &str =
+    "None of the accounts could be read. They may be damaged or of an unsupported type.";
+const UNKNOWN_FILE: &str = "This file is not a supported export.";
+const AEGIS_ENCRYPTED: &str = "Export the Aegis vault without encryption, then import it.";
+const TWO_FAS_ENCRYPTED: &str = "Export the 2FAS backup without a password, then import it.";
 
 const NOT_FOUND: &str = "No readable QR code was found in the image.";
 
@@ -29,9 +39,43 @@ pub fn read_qr(image: image::DynamicImage) -> Result<String> {
         .ok_or_else(|| NOT_FOUND.into())
 }
 
+/// The accounts an import found, and how many of its records could not be used.
+#[derive(Debug, Default)]
+pub struct Imported {
+    pub accounts: Vec<Account>,
+    /// Damaged records, and accounts of a type this app doesn't support.
+    pub skipped: usize,
+}
+
+impl From<Vec<Account>> for Imported {
+    fn from(accounts: Vec<Account>) -> Self {
+        Self {
+            accounts,
+            skipped: 0,
+        }
+    }
+}
+
+impl Imported {
+    /// Fails when nothing could be read, saying whether records were skipped.
+    fn found(self) -> Result<Self> {
+        match (self.accounts.is_empty(), self.skipped) {
+            (false, _) => Ok(self),
+            (true, 0) => Err(NO_ACCOUNTS.into()),
+            (true, _) => Err(NONE_READABLE.into()),
+        }
+    }
+}
+
 /// Reads one setup link per line. Blank lines and lines starting with `#` are skipped.
-pub fn read_setup_links(text: &str) -> Result<Vec<Account>> {
-    let mut accounts = Vec::new();
+/// A Google Authenticator transfer skips the records it can't read. The JSON exports of
+/// Aegis, 2FAS and andOTP are read too.
+pub fn read_setup_links(text: &str) -> Result<Imported> {
+    let trimmed = text.trim().trim_start_matches('\u{feff}');
+    if trimmed.starts_with(['{', '[']) {
+        return read_json_export(trimmed);
+    }
+    let mut import = Imported::default();
     for raw in text.lines() {
         let line = raw.trim().trim_start_matches('\u{feff}');
         if line.is_empty() || line.starts_with('#') {
@@ -44,19 +88,18 @@ pub fn read_setup_links(text: &str) -> Result<Vec<Account>> {
         {
             let uri = Uri::parse(line)?;
             if uri.scheme == "otpauth-migration" && uri.host == "offline" {
-                accounts.extend(google_export(&uri)?);
+                let transfer = google_export(&uri)?;
+                import.accounts.extend(transfer.accounts);
+                import.skipped += transfer.skipped;
                 continue;
             }
         }
-        accounts.push(Account::from_uri(line)?);
+        import.accounts.push(Account::from_uri(line)?);
     }
-    if accounts.is_empty() {
-        return Err("No accounts were found.".into());
-    }
-    Ok(accounts)
+    import.found()
 }
 
-fn google_export(uri: &Uri) -> Result<Vec<Account>> {
+fn google_export(uri: &Uri) -> Result<Imported> {
     let data = uri
         .query("data")
         .ok_or("This export has no account data.")?
@@ -72,58 +115,231 @@ fn google_export(uri: &Uri) -> Result<Vec<Account>> {
     if payload.last_int(2).unwrap_or(1) != 1 {
         return Err("Unsupported Google Authenticator export version.".into());
     }
-    let mut accounts = Vec::new();
+    let mut import = Imported::default();
     for record in payload.all(1) {
-        let Value::Bytes(record) = record else {
-            return Err(INVALID_EXPORT.into());
-        };
-        let fields = Proto::parse(record)?;
-        let text = |index| -> Result<String> {
-            String::from_utf8(fields.last_bytes(index)?.to_vec()).map_err(|_| INVALID_EXPORT.into())
-        };
-        let issuer = text(3)?;
-        let label = text(2)?;
-        let algorithm = match fields.last_int(4) {
-            None | Some(0 | 1) => Algorithm::Sha1,
-            Some(2) => Algorithm::Sha256,
-            Some(3) => Algorithm::Sha512,
-            _ => return Err("Unsupported algorithm in Google Authenticator export.".into()),
-        };
-        let digits = match fields.last_int(5) {
-            None | Some(0 | 1) => 6,
-            Some(2) => 8,
-            _ => return Err("Unsupported digit count in Google Authenticator export.".into()),
-        };
-        let kind = match fields.last_int(6) {
-            Some(1) => Kind::Hotp,
-            Some(2) => Kind::Totp,
-            _ => return Err("Unsupported account type in Google Authenticator export.".into()),
-        };
-        let name = match label.strip_prefix(&format!("{issuer}:")) {
-            Some(rest) if !issuer.is_empty() => rest.to_owned(),
-            _ => label,
-        };
-        let counter = match fields.last(7) {
-            None => 0,
-            Some(Value::Int(n)) if *n <= MAX_COUNTER => *n,
-            _ => return Err("Invalid counter in Google Authenticator export.".into()),
-        };
-        accounts.push(Account::new(Spec {
-            name: if name.is_empty() {
-                issuer.clone()
-            } else {
-                name
+        // One damaged or unsupported account doesn't stop the others.
+        match google_account(record) {
+            Ok(account) => import.accounts.push(account),
+            Err(_) => import.skipped += 1,
+        }
+    }
+    Ok(import)
+}
+
+/// Reads one account of a Google Authenticator transfer.
+fn google_account(record: &Value<'_>) -> Result<Account> {
+    let Value::Bytes(record) = record else {
+        return Err(INVALID_EXPORT.into());
+    };
+    let fields = Proto::parse(record)?;
+    let text = |index| -> Result<String> {
+        String::from_utf8(fields.last_bytes(index)?.to_vec()).map_err(|_| INVALID_EXPORT.into())
+    };
+    let issuer = text(3)?;
+    let label = text(2)?;
+    let algorithm = match fields.last_int(4) {
+        None | Some(0 | 1) => Algorithm::Sha1,
+        Some(2) => Algorithm::Sha256,
+        Some(3) => Algorithm::Sha512,
+        _ => return Err("Unsupported algorithm in Google Authenticator export.".into()),
+    };
+    let digits = match fields.last_int(5) {
+        None | Some(0 | 1) => 6,
+        Some(2) => 8,
+        _ => return Err("Unsupported digit count in Google Authenticator export.".into()),
+    };
+    let kind = match fields.last_int(6) {
+        Some(1) => Kind::Hotp,
+        Some(2) => Kind::Totp,
+        _ => return Err("Unsupported account type in Google Authenticator export.".into()),
+    };
+    let name = match strip_issuer(&label, &issuer) {
+        Some(rest) => rest.to_owned(),
+        None => label,
+    };
+    let counter = match fields.last(7) {
+        None => 0,
+        Some(Value::Int(n)) if *n <= MAX_COUNTER => *n,
+        _ => return Err("Invalid counter in Google Authenticator export.".into()),
+    };
+    Account::new(Spec {
+        name: if name.is_empty() {
+            issuer.clone()
+        } else {
+            name
+        },
+        issuer,
+        secret: encode_secret(fields.last_bytes(1)?),
+        kind,
+        algorithm,
+        digits,
+        counter,
+        ..Spec::default()
+    })
+}
+
+/// Reads the plain JSON export of Aegis, 2FAS or andOTP, told apart by their shape.
+fn read_json_export(text: &str) -> Result<Imported> {
+    let json: Json = serde_json::from_str(text).map_err(|_| UNKNOWN_FILE)?;
+    let import = if json.get("db").is_some() {
+        aegis(&json)?
+    } else if json.get("services").is_some() || json.get("servicesEncrypted").is_some() {
+        two_fas(&json)?
+    } else if let Some(entries) = json.as_array() {
+        and_otp(entries)
+    } else {
+        return Err(UNKNOWN_FILE.into());
+    };
+    import.found()
+}
+
+/// An Aegis export: `{"header": {"slots": null}, "db": {"entries": [...]}}`. An encrypted
+/// one has key slots, and its `db` is encrypted text.
+fn aegis(json: &Json) -> Result<Imported> {
+    let slots = json.get("header").and_then(|header| header.get("slots"));
+    if slots.is_some_and(|slots| !slots.is_null()) || json["db"].is_string() {
+        return Err(AEGIS_ENCRYPTED.into());
+    }
+    let entries = json["db"]["entries"].as_array().ok_or(UNKNOWN_FILE)?;
+    Ok(collect(entries.iter().map(|entry| {
+        let info = &entry["info"];
+        Record {
+            kind: text(entry, "type"),
+            issuer: text(entry, "issuer"),
+            name: text(entry, "name"),
+            secret: text(info, "secret"),
+            algorithm: text(info, "algo"),
+            digits: number(info, "digits"),
+            period: number(info, "period"),
+            counter: number(info, "counter"),
+        }
+    })))
+}
+
+/// A 2FAS backup: `{"services": [{"name", "secret", "otp": {...}}]}`. One saved with a
+/// password has its services in `servicesEncrypted` instead.
+fn two_fas(json: &Json) -> Result<Imported> {
+    if !json["servicesEncrypted"].is_null() {
+        return Err(TWO_FAS_ENCRYPTED.into());
+    }
+    let services = json["services"].as_array().ok_or(UNKNOWN_FILE)?;
+    Ok(collect(services.iter().map(|service| {
+        let otp = &service["otp"];
+        Record {
+            kind: text(otp, "tokenType"),
+            // The service's name is its issuer when the code has none of its own.
+            issuer: match text(otp, "issuer") {
+                "" => text(service, "name"),
+                issuer => issuer,
             },
+            name: text(otp, "account"),
+            secret: text(service, "secret"),
+            algorithm: text(otp, "algorithm"),
+            digits: number(otp, "digits"),
+            period: number(otp, "period"),
+            counter: number(otp, "counter"),
+        }
+    })))
+}
+
+/// An andOTP backup: a list of `{"secret", "issuer", "label", "type", ...}`. The label
+/// may start with the issuer, as in "GitHub:alex".
+fn and_otp(entries: &[Json]) -> Imported {
+    collect(entries.iter().map(|entry| {
+        let (issuer, label) = (text(entry, "issuer"), text(entry, "label"));
+        let (issuer, name) = match strip_issuer(label, issuer) {
+            Some(name) => (issuer, name),
+            None if issuer.is_empty() => label.split_once(':').unwrap_or(("", label)),
+            None => (issuer, label),
+        };
+        Record {
+            kind: text(entry, "type"),
             issuer,
-            secret: encode_secret(fields.last_bytes(1)?),
+            name,
+            secret: text(entry, "secret"),
+            algorithm: text(entry, "algorithm"),
+            digits: number(entry, "digits"),
+            period: number(entry, "period"),
+            counter: number(entry, "counter"),
+        }
+    }))
+}
+
+/// A text field of a JSON export, or "" when it is missing.
+fn text<'a>(json: &'a Json, key: &str) -> &'a str {
+    json.get(key).and_then(Json::as_str).map_or("", str::trim)
+}
+
+/// A number field of a JSON export, written as a number or as text.
+fn number(json: &Json, key: &str) -> Option<u64> {
+    match json.get(key)? {
+        Json::String(text) => text.trim().parse().ok(),
+        value => value.as_u64(),
+    }
+}
+
+/// One account of a JSON export, in the terms the exports share.
+struct Record<'a> {
+    /// totp, hotp or steam, in any letter case.
+    kind: &'a str,
+    issuer: &'a str,
+    name: &'a str,
+    secret: &'a str,
+    algorithm: &'a str,
+    digits: Option<u64>,
+    period: Option<u64>,
+    counter: Option<u64>,
+}
+
+impl Record<'_> {
+    /// None for a damaged record, or a type this app doesn't support, such as mOTP.
+    fn account(&self) -> Option<Account> {
+        let (kind, steam) = match self.kind.to_ascii_lowercase().as_str() {
+            "" | "totp" => (Kind::Totp, false),
+            "hotp" => (Kind::Hotp, false),
+            "steam" => (Kind::Totp, true),
+            _ => return None,
+        };
+        let algorithm = match self.algorithm {
+            "" => Algorithm::Sha1,
+            name => Algorithm::parse(name)?,
+        };
+        Account::new(Spec {
+            name: if self.name.is_empty() {
+                self.issuer.to_owned()
+            } else {
+                self.name.to_owned()
+            },
+            issuer: self.issuer.to_owned(),
+            secret: self.secret.to_owned(),
             kind,
             algorithm,
-            digits,
-            counter,
-            ..Spec::default()
-        })?);
+            digits: self.digits.map_or(6, |d| u32::try_from(d).unwrap_or(0)),
+            // A counter-based account has no period, and a time-based one no counter.
+            period: match kind {
+                Kind::Totp => self.period.unwrap_or(30),
+                Kind::Hotp => 30,
+            },
+            counter: match kind {
+                Kind::Totp => 0,
+                Kind::Hotp => self.counter.unwrap_or(0),
+            },
+            steam,
+        })
+        .ok()
     }
-    Ok(accounts)
+}
+
+/// The accounts of an export's records, counting those that can't be read.
+fn collect(records: impl Iterator<Item = Record<'_>>) -> Imported {
+    let mut import = Imported::default();
+    for record in records {
+        match record.account() {
+            Some(account) => import.accounts.push(account),
+            None => import.skipped += 1,
+        }
+    }
+    import
 }
 
 enum Value<'a> {
@@ -234,7 +450,7 @@ pub fn web_address(text: &str) -> Option<Result<&str>> {
 }
 
 /// Downloads a QR image from an `https://` address and reads its accounts.
-pub fn download_qr(url: &str) -> std::result::Result<Vec<Account>, String> {
+pub fn download_qr(url: &str) -> std::result::Result<Imported, String> {
     let limit = MAX_QR_DOWNLOAD.to_string();
     let bytes = crate::update::curl_with(
         &[
@@ -266,7 +482,7 @@ pub fn preview(accounts: &[Account], unix_seconds: u64) -> String {
     let Some(first) = accounts.first() else {
         return "No accounts found.".into();
     };
-    let code = crate::format_code(&first.code(unix_seconds));
+    let code = crate::show_code(first, &first.code(unix_seconds));
     match (accounts.len(), first.kind) {
         (1, Kind::Totp) => format!("Key is valid. Current code: {code}"),
         (1, Kind::Hotp) => format!("Key is valid. Code for counter {}: {code}", first.counter),
@@ -361,9 +577,10 @@ mod tests {
             field(7, 0, &[0x96, 0x01]),
         ]
         .concat();
-        let accounts =
+        let import =
             read_setup_links(&format!("# comment\n\n{}\n", migration_link(&[totp, hotp]))).unwrap();
-        assert_eq!(accounts.len(), 2);
+        let accounts = import.accounts;
+        assert_eq!((accounts.len(), import.skipped), (2, 0));
         let (a, b) = (&accounts[0], &accounts[1]);
         assert_eq!((a.issuer.as_str(), a.name.as_str()), ("Example", "alice"));
         assert_eq!(
@@ -379,11 +596,11 @@ mod tests {
 
     #[test]
     fn reads_setup_link_files() {
-        let accounts = read_setup_links(
+        let import = read_setup_links(
             "\u{feff}otpauth://totp/A?secret=JBSWY3DP\r\n  # skipped\n\notpauth://hotp/B?secret=JBSWY3DP&counter=3\n",
         )
         .unwrap();
-        assert_eq!(accounts.len(), 2);
+        assert_eq!(import.accounts.len(), 2);
         assert!(read_setup_links("# nothing\n").is_err());
         assert!(read_setup_links("not a link").is_err());
     }
@@ -399,5 +616,102 @@ mod tests {
         }
         let unsupported = [field(1, 2, b"abc"), field(2, 2, b"x"), field(6, 0, &[9])].concat();
         assert!(read_setup_links(&migration_link(&[unsupported])).is_err());
+    }
+
+    #[test]
+    fn skips_bad_records_in_a_google_transfer() {
+        let good = [field(1, 2, b"12345678901234567890"), field(2, 2, b"alex")].concat();
+        let unsupported = [field(1, 2, b"abc"), field(2, 2, b"x"), field(6, 0, &[9])].concat();
+        let damaged = field(2, 2, &[0xff, 0xfe]);
+        let good = [good, field(6, 0, &[2])].concat();
+        let import = read_setup_links(&migration_link(&[unsupported, good, damaged])).unwrap();
+        assert_eq!(import.skipped, 2);
+        assert_eq!(import.accounts.len(), 1);
+        assert_eq!(import.accounts[0].name, "alex");
+    }
+
+    #[test]
+    fn imports_aegis_exports() {
+        let export = r#"{"version": 1, "header": {"slots": null, "params": null},
+            "db": {"version": 2, "entries": [
+                {"type": "totp", "name": "alex", "issuer": "GitHub", "info":
+                    {"secret": "JBSWY3DPEHPK3PXP", "algo": "SHA256", "digits": 8, "period": 30}},
+                {"type": "hotp", "name": "bob", "issuer": "", "info":
+                    {"secret": "GEZDGNBVGY3TQOJQ", "algo": "SHA1", "digits": 6, "counter": 5}},
+                {"type": "steam", "name": "gamer", "issuer": "Steam", "info":
+                    {"secret": "GEZDGNBVGY3TQOJQ", "algo": "SHA1", "digits": 5, "period": 30}},
+                {"type": "motp", "name": "old", "issuer": "", "info":
+                    {"secret": "abcd", "pin": "1234", "algo": "MD5", "digits": 6, "period": 10}}
+            ]}}"#;
+        let import = read_setup_links(export).unwrap();
+        assert_eq!((import.accounts.len(), import.skipped), (3, 1));
+        let [a, b, c] = &import.accounts[..] else {
+            unreachable!()
+        };
+        assert_eq!((a.issuer.as_str(), a.name.as_str()), ("GitHub", "alex"));
+        assert_eq!((a.algorithm, a.digits), (Algorithm::Sha256, 8));
+        assert_eq!((b.name.as_str(), b.kind, b.counter), ("bob", Kind::Hotp, 5));
+        assert!(c.steam && c.kind == Kind::Totp);
+
+        let encrypted = r#"{"version": 1, "header": {"slots": [{"type": 1}], "params": {}},
+            "db": "c2VjcmV0"}"#;
+        assert_eq!(read_setup_links(encrypted).unwrap_err().0, AEGIS_ENCRYPTED);
+    }
+
+    #[test]
+    fn imports_2fas_backups() {
+        let backup = r#"{"schemaVersion": 4, "services": [
+            {"name": "GitHub", "secret": "JBSWY3DPEHPK3PXP", "otp":
+                {"account": "alex", "digits": 6, "period": 30, "algorithm": "SHA1",
+                 "tokenType": "TOTP"}},
+            {"name": "Steam", "secret": "GEZDGNBVGY3TQOJQ", "otp":
+                {"account": "gamer", "issuer": "Steam", "digits": 5, "tokenType": "STEAM"}},
+            {"name": "Bank", "secret": "not a key!", "otp": {"tokenType": "TOTP"}}
+        ]}"#;
+        let import = read_setup_links(backup).unwrap();
+        assert_eq!((import.accounts.len(), import.skipped), (2, 1));
+        let (a, b) = (&import.accounts[0], &import.accounts[1]);
+        assert_eq!((a.issuer.as_str(), a.name.as_str()), ("GitHub", "alex"));
+        assert!(b.steam && b.name == "gamer");
+
+        let encrypted = r#"{"schemaVersion": 4, "services": [], "servicesEncrypted": "abc:def"}"#;
+        assert_eq!(read_setup_links(encrypted).unwrap_err().0, TWO_FAS_ENCRYPTED);
+    }
+
+    #[test]
+    fn imports_andotp_backups() {
+        let backup = r#"[
+            {"secret": "JBSWY3DPEHPK3PXP", "issuer": "GitHub", "label": "GitHub:alex",
+             "digits": 6, "type": "TOTP", "algorithm": "SHA1", "period": 30},
+            {"secret": "GEZDGNBVGY3TQOJQ", "issuer": "", "label": "Bank:me", "digits": 8,
+             "type": "HOTP", "algorithm": "SHA512", "counter": 3},
+            {"secret": "GEZDGNBVGY3TQOJQ", "label": "plain", "type": "TOTP"},
+            {"secret": "ABCDEF", "label": "phone", "type": "MOTP"}
+        ]"#;
+        let import = read_setup_links(backup).unwrap();
+        assert_eq!((import.accounts.len(), import.skipped), (3, 1));
+        let labels: Vec<(&str, &str)> = import
+            .accounts
+            .iter()
+            .map(|a| (a.issuer.as_str(), a.name.as_str()))
+            .collect();
+        assert_eq!(labels, [("GitHub", "alex"), ("Bank", "me"), ("", "plain")]);
+        let bank = &import.accounts[1];
+        assert_eq!(
+            (bank.kind, bank.algorithm, bank.digits, bank.counter),
+            (Kind::Hotp, Algorithm::Sha512, 8, 3)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_or_empty_json() {
+        for text in [
+            r#"{"accounts": []}"#,
+            "{not json",
+            "[]",
+            r#"[{"secret": "ABCDEF", "label": "phone", "type": "MOTP"}]"#,
+        ] {
+            assert!(read_setup_links(text).is_err(), "{text}");
+        }
     }
 }

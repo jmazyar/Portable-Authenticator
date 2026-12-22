@@ -20,6 +20,14 @@ pub(crate) fn format_code(code: &str) -> SharedString {
     format!("{} {}", &code[..split], &code[split..]).into()
 }
 
+/// How a code is shown on its card. Steam codes are letters and stay in one piece.
+pub(crate) fn show_code(account: &Account, code: &str) -> SharedString {
+    if account.steam {
+        return code.into();
+    }
+    format_code(code)
+}
+
 pub(crate) fn remaining(account: &Account, now: u64) -> i32 {
     match account.kind {
         Kind::Totp => (account.period - now % account.period).min(i32::MAX as u64) as i32,
@@ -37,6 +45,34 @@ pub(crate) fn visible(app: &App, account: &Account, now: u64) -> bool {
             .is_some_and(|until| *until > now)
 }
 
+/// How many seconds before a time-based code expires the next one is shown.
+const NEXT_SECONDS: i32 = 5;
+
+/// The code after the current one, shown small during a shown code's last seconds so an
+/// expiring code isn't used. Empty at other times.
+fn next_code(account: &Account, shown: bool, now: u64) -> SharedString {
+    if account.kind != Kind::Totp || !shown || remaining(account, now) > NEXT_SECONDS {
+        return SharedString::new();
+    }
+    show_code(account, &account.code(now + account.period))
+}
+
+/// The code on a card, as `row` shows it.
+fn card_code(app: &App, account: &Account, shown: bool, now: u64) -> SharedString {
+    match account.kind {
+        Kind::Totp if shown => show_code(account, &account.code(now)),
+        // Dots in place of a hidden code keep the card's layout.
+        Kind::Totp => show_code(account, &"•".repeat(account.digits as usize)),
+        Kind::Hotp if shown => app
+            .counter_codes
+            .get(&account.id)
+            .map(|c| show_code(account, c))
+            .unwrap_or_default(),
+        Kind::Hotp => SharedString::new(),
+    }
+}
+
+/// The card of `account`, the card at `index` of the `total` shown.
 pub(crate) fn row(
     app: &App,
     account: &Account,
@@ -49,17 +85,7 @@ pub(crate) fn row(
     let title = account.title();
     let shown = visible(app, account, now);
     let (icon, service) = icons::look(account);
-    let code = match account.kind {
-        Kind::Totp if shown => format_code(&account.code(now)),
-        // Dots in place of a hidden code keep the card's layout.
-        Kind::Totp => format_code(&"•".repeat(account.digits as usize)),
-        Kind::Hotp if shown => app
-            .counter_codes
-            .get(&account.id)
-            .map(|c| format_code(c))
-            .unwrap_or_default(),
-        Kind::Hotp => SharedString::new(),
-    };
+    let code = card_code(app, account, shown, now);
     AccountRow {
         id: account.id.as_str().into(),
         title: title.into(),
@@ -81,6 +107,7 @@ pub(crate) fn row(
         timed: account.kind == Kind::Totp,
         period: account.period.min(i32::MAX as u64) as i32,
         remaining: remaining(account, now),
+        next: next_code(account, shown, now),
         // A protected account's counter is encrypted until its password is entered.
         counter: if locked && account.secret.is_empty() {
             "•••".into()
@@ -99,27 +126,38 @@ pub(crate) fn row(
     }
 }
 
+/// Whether an account matches every word of a search, in its name or its issuer, so
+/// "github alex" finds alex's GitHub account. `words` are lowercase.
+fn matches_search(account: &Account, words: &[&str]) -> bool {
+    let name = account.name.to_lowercase();
+    let issuer = account.issuer.to_lowercase();
+    words.iter().all(|word| name.contains(word) || issuer.contains(word))
+}
+
 /// Rebuilds the visible rows after the accounts, page or search change.
 pub(crate) fn refresh() {
     let ui = window();
     let favorites = ui.get_page() == Page::Favorites;
-    let query = ui.get_query().trim().to_lowercase();
+    let query = ui.get_query().to_lowercase();
+    let words: Vec<&str> = query.split_whitespace().collect();
     with(|app| {
         let now = unix_now();
         app.now = now;
-        let total = app.accounts.len();
-        let mut rows = Vec::new();
-        let mut shown = Vec::new();
-        for (index, account) in app.accounts.iter().enumerate() {
-            let text = format!("{} {}", account.name, account.issuer).to_lowercase();
-            if (favorites && !account.favorite) || !text.contains(&query) {
-                continue;
-            }
+        let accounts: Vec<&Account> = app
+            .accounts
+            .iter()
+            .filter(|a| (!favorites || a.favorite) && matches_search(a, &words))
+            .collect();
+        let total = accounts.len();
+        let mut rows = Vec::with_capacity(total);
+        for (index, account) in accounts.iter().enumerate() {
             rows.push(row(app, account, index, total, now));
-            shown.push(account.id.clone());
         }
+        let shown: Vec<String> = accounts.iter().map(|a| a.id.clone()).collect();
         app.shown = shown;
         app.rows.set_vec(rows);
+        // Forget the pictures of accounts that were removed.
+        icons::retain(|id| app.accounts.iter().any(|a| a.id == id));
     });
     ui.set_account_count(with(|app| app.accounts.len()) as i32);
 }
@@ -131,10 +169,8 @@ pub(crate) fn update_card(id: &str) {
         let Some(index) = app.shown.iter().position(|s| s == id) else {
             return;
         };
-        let total = app.accounts.len();
-        if let Some((position, account)) = app.accounts.iter().enumerate().find(|(_, a)| a.id == id)
-        {
-            let data = row(app, account, position, total, now);
+        if let Some(account) = app.accounts.iter().find(|a| a.id == id) {
+            let data = row(app, account, index, app.shown.len(), now);
             app.rows.set_row_data(index, data);
         }
     });
@@ -152,9 +188,9 @@ pub(crate) fn tick() {
         app.revealed.retain(|_, until| *until > now);
         // Drop decrypted secrets once their code is hidden and their dialog closed.
         protect::retain(|id| app.revealed.contains_key(id) || app.editing.as_deref() == Some(id));
-        let total = app.accounts.len();
+        let total = app.shown.len();
         for (index, id) in app.shown.iter().enumerate() {
-            let Some(current) = app.rows.row_data(index) else {
+            let Some(mut current) = app.rows.row_data(index) else {
                 continue;
             };
             // A hidden code has nothing to count down. A protected account's card can still
@@ -162,14 +198,27 @@ pub(crate) fn tick() {
             if !current.visible && !current.locked && !app.revealed.contains_key(id) {
                 continue;
             }
-            let Some((position, account)) =
-                app.accounts.iter().enumerate().find(|(_, a)| &a.id == id)
-            else {
+            let Some(account) = app.accounts.iter().find(|a| &a.id == id) else {
                 continue;
             };
-            let data = row(app, account, position, total, now);
-            if current != data {
-                app.rows.set_row_data(index, data);
+            let shown = visible(app, account, now);
+            if current.locked || shown != current.visible {
+                // A code shown or hidden changes more of the card than its code.
+                let data = row(app, account, index, total, now);
+                if current != data {
+                    app.rows.set_row_data(index, data);
+                }
+                continue;
+            }
+            // Otherwise only the code, its countdown and the next code move on.
+            let code = card_code(app, account, shown, now);
+            let left = remaining(account, now);
+            let next = next_code(account, shown, now);
+            if current.code != code || current.remaining != left || current.next != next {
+                current.code = code;
+                current.remaining = left;
+                current.next = next;
+                app.rows.set_row_data(index, current);
             }
         }
     });
@@ -209,19 +258,27 @@ pub(crate) fn save(accounts: Vec<Account>) -> bool {
 
 /// Adds the accounts that aren't in the vault yet, numbering names already taken.
 /// Matching ignores the HOTP counter, so importing again can't rewind it.
-pub(crate) fn merge(incoming: Vec<Account>) {
+/// Accounts an import skipped, such as damaged or unsupported records, are counted in
+/// the message.
+pub(crate) fn merge(incoming: impl Into<imports::Imported>) {
+    let imports::Imported { accounts, skipped } = incoming.into();
     let mut merged = with(|app| app.accounts.clone());
-    let added = dedupe::new_accounts(&merged, incoming);
+    let added = dedupe::new_accounts(&merged, accounts);
     let additions = added.len();
     merged.extend(added);
-    if additions == 0 {
-        notice("These accounts are already in your vault.");
-    } else if save(merged) {
-        notice(&if additions == 1 {
-            "Account added".to_owned()
-        } else {
-            format!("{additions} accounts added")
-        });
+    let message = match additions {
+        0 => "These accounts are already in your vault".to_owned(),
+        1 => "Account added".to_owned(),
+        n => format!("{n} accounts added"),
+    };
+    let message = match skipped {
+        0 if additions == 0 => format!("{message}."),
+        0 => message,
+        1 => format!("{message}. 1 account could not be read and was skipped."),
+        n => format!("{message}. {n} accounts could not be read and were skipped."),
+    };
+    if additions == 0 || save(merged) {
+        notice(&message);
     }
 }
 
@@ -332,7 +389,7 @@ pub(crate) fn move_account(id: &str, to: usize) {
 }
 
 pub(crate) fn account_action(id: &str, action: &str) {
-    let mut accounts = with(|app| app.accounts.clone());
+    let accounts = with(|app| app.accounts.clone());
     let Some(index) = accounts.iter().position(|a| a.id == id) else {
         return;
     };
@@ -359,13 +416,15 @@ pub(crate) fn account_action(id: &str, action: &str) {
         "favorite" => {
             change_account(id, |a| a.favorite = !a.favorite);
         }
-        "up" if index > 0 => {
-            accounts.swap(index, index - 1);
-            save(accounts);
-        }
-        "down" if index + 1 < accounts.len() => {
-            accounts.swap(index, index + 1);
-            save(accounts);
+        // Moves among the cards on screen, so a card on Favorites or in search results
+        // passes the next one shown, not an account that is hidden.
+        "up" | "down" => {
+            let position = with(|app| app.shown.iter().position(|s| s == id));
+            match (action, position) {
+                ("up", Some(position)) if position > 0 => move_account(id, position - 1),
+                ("down", Some(position)) => move_account(id, position + 1),
+                _ => {}
+            }
         }
         "remove" => confirm(
             &format!("Remove {}?", accounts[index].name),
@@ -380,6 +439,7 @@ pub(crate) fn account_action(id: &str, action: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::otp::{Account, Spec};
 
     #[test]
     fn groups_code_digits() {
@@ -388,5 +448,62 @@ mod tests {
         assert_eq!(format_code("123456789"), "12345 6789");
         // Hidden codes are dots, which take more than one byte each.
         assert_eq!(format_code("••••••"), "••• •••");
+    }
+
+    #[test]
+    fn matches_each_search_word() {
+        let account = Account::new(Spec {
+            name: "Alex".into(),
+            issuer: "GitHub".into(),
+            secret: "JBSWY3DP".into(),
+            ..Spec::default()
+        })
+        .unwrap();
+        for query in ["", "git", "github alex", "ALEX  hub", "alex github"] {
+            let query = query.to_lowercase();
+            let words: Vec<&str> = query.split_whitespace().collect();
+            assert!(matches_search(&account, &words), "{query}");
+        }
+        for query in ["gitlab", "github sam", "alexa"] {
+            assert!(!matches_search(&account, &[query]), "{query}");
+        }
+    }
+
+    #[test]
+    fn shows_the_next_code_near_the_end_of_a_period() {
+        let mut account = Account::new(Spec {
+            name: "alex".into(),
+            secret: "JBSWY3DP".into(),
+            ..Spec::default()
+        })
+        .unwrap();
+        // 1_699_999_980 starts a 30-second period.
+        let start = 1_699_999_980;
+        assert_eq!(next_code(&account, true, start), "");
+        assert_eq!(next_code(&account, true, start + 24), "");
+        let next = show_code(&account, &account.code(start + 30));
+        assert_eq!(next_code(&account, true, start + 25), next);
+        assert_eq!(next_code(&account, true, start + 29), next);
+        assert_eq!(next_code(&account, false, start + 29), "");
+        account.steam = true;
+        let steam = account.code(start + 30);
+        assert_eq!(next_code(&account, true, start + 29), steam.as_str());
+        account.steam = false;
+        account.kind = Kind::Hotp;
+        assert_eq!(next_code(&account, true, start + 29), "");
+    }
+
+    #[test]
+    fn shows_steam_codes_in_one_piece() {
+        let mut account = Account::new(Spec {
+            name: "alex".into(),
+            secret: "JBSWY3DP".into(),
+            steam: true,
+            ..Spec::default()
+        })
+        .unwrap();
+        assert_eq!(show_code(&account, "PV9M4"), "PV9M4");
+        account.steam = false;
+        assert_eq!(show_code(&account, "123456"), "123 456");
     }
 }

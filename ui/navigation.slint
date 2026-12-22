@@ -2,7 +2,7 @@
 // in narrow ones.
 
 import { Theme } from "theme.slint";
-import { Icon } from "widgets.slint";
+import { Activator, Icon } from "widgets.slint";
 
 export component Heading inherits VerticalLayout {
     in property <string> title;
@@ -32,9 +32,17 @@ export component NavItem inherits Rectangle {
     accessible-label: text;
     accessible-checked: selected;
     accessible-action-default => { clicked(); }
+    forward-focus: activator;
     height: 46px;
     border-radius: 10px;
     background: selected ? Theme.selected : touch.has-hover ? Theme.hover : transparent;
+    activator := Activator {
+        radius: 10px;
+        activated => {
+            root.clicked();
+        }
+    }
+
     HorizontalLayout {
         padding-left: 13px;
         spacing: 12px;
@@ -69,6 +77,16 @@ export component BottomNavItem inherits Rectangle {
     accessible-label: text;
     accessible-checked: selected;
     accessible-action-default => { clicked(); }
+    forward-focus: activator;
+    // The ring is drawn inside, as the items fill the bar edge to edge.
+    activator := Activator {
+        radius: 14px;
+        outset: -4px;
+        activated => {
+            root.clicked();
+        }
+    }
+
     VerticalLayout {
         alignment: center;
         spacing: 4px;

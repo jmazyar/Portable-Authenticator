@@ -8,15 +8,19 @@ use crate::{
     DialogKind, RecoveryRow, copy_to_clipboard, find_account, open_dialog, save, window, with,
 };
 
-pub fn open_recovery(account: &Account) {
-    with(|app| app.editing = Some(account.id.clone()));
-    let ui = window();
-    let label = if account.issuer.is_empty() {
+/// The account as the dialog and a saved file name it: "GitHub · alex", or "alex".
+fn label(account: &Account) -> String {
+    if account.issuer.is_empty() {
         account.name.clone()
     } else {
         format!("{} · {}", account.issuer, account.name)
-    };
-    ui.set_recovery_account(label.into());
+    }
+}
+
+pub fn open_recovery(account: &Account) {
+    with(|app| app.editing = Some(account.id.clone()));
+    let ui = window();
+    ui.set_recovery_account(label(account).into());
     ui.set_recovery_input(SharedString::new());
     ui.set_recovery_status(SharedString::new());
     show_recovery_codes();
@@ -131,9 +135,8 @@ pub fn save_recovery_codes() {
         return;
     };
     let mut text = format!(
-        "# Recovery codes for {} ({})\n# Each code works once. Keep this file somewhere safe.\n\n",
-        account.title(),
-        account.name
+        "# Recovery codes for {}\n# Each code works once. Keep this file somewhere safe.\n\n",
+        label(&account)
     );
     for code in &account.recovery {
         text.push_str(&code.code);

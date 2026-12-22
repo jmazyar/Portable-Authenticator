@@ -1,6 +1,6 @@
 //! Renders the UI off-screen and saves PNG screenshots at 2x scale.
 //!
-//! `cargo run --release --example screenshots -- <folder> [name...]` saves the named
+//! `cargo run --example screenshots -- <folder> [name...]` saves the named
 //! screens, or all of them; the names are the `shot(...)` calls below. `min-*` shots use
 //! the smallest window size and `narrow-*` shots its width, to catch cropped controls.
 //! The Build/Release workflow runs it when Render screenshots is selected and attaches
@@ -65,6 +65,7 @@ fn account(title: &str, subtitle: &str, code: &str, favorite: bool, tone: i32) -
         timed: !code.is_empty(),
         period: 30,
         remaining: 18,
+        next: "".into(),
         counter: "12".into(),
         favorite,
         tone,
@@ -99,7 +100,10 @@ fn main() {
     ui.set_theme_choice(2);
     ui.set_version("Version 1.0.0".into());
     ui.show().unwrap();
+    // Every screen's name, to report names that match none of them.
+    let known = std::cell::RefCell::new(Vec::<String>::new());
     let shot = |name: &str, width: u32, height: u32| {
+        known.borrow_mut().push(name.to_owned());
         if !wanted.is_empty() && !wanted.iter().any(|w| w == name) {
             return;
         }
@@ -158,7 +162,7 @@ fn main() {
 
     ui.set_page(Page::Settings);
     // Tall enough for the whole page, so the README shows every option.
-    shot("settings", 1040, 1360);
+    shot("settings", 1040, 1480);
 
     ui.set_page(Page::Accounts);
     ui.set_account_editing(false);
@@ -233,7 +237,7 @@ fn main() {
     shot("narrow-recovery", min_width, 1000);
     ui.set_page(Page::Settings);
     ui.set_dialog(DialogKind::None);
-    shot("narrow-settings", min_width, 1700);
+    shot("narrow-settings", min_width, 1850);
     ui.set_page(Page::Accounts);
     ui.set_dialog(DialogKind::Secret);
     shot("min-secret", min_width, min_height);
@@ -271,6 +275,17 @@ fn main() {
     accounts.set_vec(all.iter().rev().cloned().collect::<Vec<_>>());
     accounts.set_row_data(0, account("Bank", "Personal", "2256 0896", true, 3));
     shot("min-cards-large", min_width, min_height);
+    // A code in its last seconds, with the next one beside it, at each card size.
+    let mut expiring = account("Bank", "Personal", "2256 0896", true, 3);
+    expiring.remaining = 4;
+    expiring.next = "7391 0452".into();
+    accounts.set_row_data(0, expiring);
+    shot("min-cards-large-next", min_width, min_height);
+    ui.set_card_size(1);
+    shot("min-cards-next", min_width, min_height);
+    ui.set_card_size(0);
+    shot("min-cards-small-next", min_width, min_height);
+    ui.set_card_size(2);
     accounts.set_vec(all);
     ui.set_card_size(1);
     ui.set_account_advanced(false);
@@ -286,6 +301,21 @@ fn main() {
     ui.set_account_preview("".into());
     ui.set_account_key("".into());
     ui.set_account_name("".into());
+
+    // Editing a counter-based account shows its counter.
+    ui.set_account_editing(true);
+    ui.set_account_name("alex".into());
+    ui.set_account_issuer("VPN".into());
+    ui.set_account_kind(1);
+    ui.set_account_counter("12".into());
+    ui.set_dialog(DialogKind::Account);
+    shot("edit-counter", 1040, 720);
+    shot("min-edit-counter", min_width, min_height);
+    ui.set_dialog(DialogKind::None);
+    ui.set_account_editing(false);
+    ui.set_account_kind(0);
+    ui.set_account_name("".into());
+    ui.set_account_issuer("".into());
 
     ui.set_dialog(DialogKind::None);
     ui.global::<Theme>().set_mode(ThemeMode::Light);
@@ -303,4 +333,11 @@ fn main() {
     accounts.set_vec(Vec::new());
     ui.set_page(Page::Favorites);
     shot("empty", 1040, 720);
+
+    let known = known.into_inner();
+    let unknown: Vec<&String> = wanted.iter().filter(|w| !known.contains(*w)).collect();
+    if !unknown.is_empty() {
+        eprintln!("No screen is named {unknown:?}. The names are: {}", known.join(" "));
+        std::process::exit(1);
+    }
 }

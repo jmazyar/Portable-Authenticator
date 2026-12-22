@@ -5,7 +5,7 @@
 //! empty password and a single round, since stretching an empty password protects nothing.
 
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use aes_gcm::aead::{Aead, KeyInit};
@@ -295,12 +295,8 @@ fn write(path: &Path, accounts: &[Account], key: &Key) -> io::Result<()> {
         envelope["protected"] = Value::Bool(false);
         envelope["rounds"] = Value::from(key.rounds);
     }
-    let temporary = sibling(path, ".tmp");
-    let mut file = File::create(&temporary)?;
-    file.write_all(serde_json::to_string(&envelope)?.as_bytes())?;
-    file.sync_all()?;
-    drop(file);
-    fs::rename(&temporary, path)
+    // Written beside the vault as `.tmp` first, the name `is_vault_file` checks for.
+    crate::files::write_atomic(path, serde_json::to_string(&envelope)?.as_bytes())
 }
 
 #[cfg(test)]
@@ -403,7 +399,15 @@ mod tests {
         ));
         assert_eq!(decrypt(&data, "new password").unwrap().0[0].counter, 7);
 
+        assert!(!dir.join("test.vault.tmp").exists());
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = fs::metadata(&path).unwrap().permissions().mode();
+            assert_eq!(mode & 0o777, 0o600, "only the owner can read the vault");
+        }
         assert!(is_vault_file(&path, &dir.join("test.vault.lock")));
+        assert!(is_vault_file(&path, &dir.join("test.vault.tmp")));
         assert!(!is_vault_file(&path, &dir.join("backup.vault")));
         drop(vault);
         assert!(Vault::open(&path).is_ok(), "closing releases the lock");

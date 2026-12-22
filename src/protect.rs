@@ -58,6 +58,8 @@ pub struct LockedRecord {
     kind: String,
     digits: u32,
     period: u64,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    steam: bool,
     salt: String,
     nonce: String,
     data: String,
@@ -80,6 +82,7 @@ pub fn record(account: &Account) -> Option<LockedRecord> {
         kind: account.kind.as_str().to_owned(),
         digits: account.digits,
         period: account.period,
+        steam: account.steam,
         salt: BASE64.encode(&sealed.salt),
         nonce: BASE64.encode(sealed.nonce),
         data: BASE64.encode(&sealed.data),
@@ -106,6 +109,7 @@ pub fn from_record(record: LockedRecord) -> Result<Account, VaultError> {
         kind,
         digits: record.digits,
         period: record.period,
+        steam: record.steam,
         ..Spec::default()
     })
     .map_err(|_| VaultError::Damaged)?;
@@ -186,6 +190,7 @@ fn with_secret(plain: &Account, secret: &Account) -> Account {
     account.digits = secret.digits;
     account.period = secret.period;
     account.counter = secret.counter;
+    account.steam = secret.steam;
     account.recovery.clone_from(&secret.recovery);
     account
 }
@@ -208,7 +213,8 @@ pub fn view(account: &Account) -> Cow<'_, Account> {
     })
 }
 
-fn is_open(id: &str) -> bool {
+/// Whether a protected account is decrypted.
+pub fn is_open(id: &str) -> bool {
     OPENED.with(|opened| opened.borrow().contains_key(id))
 }
 

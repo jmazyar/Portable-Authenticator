@@ -29,6 +29,10 @@ pub const MAX_COUNTER: u64 = i64::MAX as u64;
 const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const INVALID_KEY: &str = "Enter a valid Base32 setup key.";
 const INVALID_LINK: &str = "One of the setup links is invalid.";
+/// The characters of a Steam Guard code.
+const STEAM_ALPHABET: &[u8; 26] = b"23456789BCDFGHJKMNPQRTVWXY";
+/// Steam Guard codes are always five characters long.
+pub const STEAM_DIGITS: u32 = 5;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Kind {
@@ -63,7 +67,7 @@ impl Algorithm {
         }
     }
 
-    fn parse(value: &str) -> Option<Self> {
+    pub(crate) fn parse(value: &str) -> Option<Self> {
         Self::ALL
             .into_iter()
             .find(|a| a.as_str().eq_ignore_ascii_case(value))
@@ -110,7 +114,9 @@ pub fn decode_secret(value: &str) -> Result<Vec<u8>> {
             buffer &= (1 << bits) - 1;
         }
     }
-    if bytes.is_empty() || bits >= 5 || buffer != 0 {
+    // Bits left over after the last whole byte are dropped, as other authenticators
+    // do: services generate keys of any length, and some don't end on a byte.
+    if bytes.is_empty() {
         return Err(INVALID_KEY.into());
     }
     Ok(bytes)
@@ -156,6 +162,8 @@ pub struct Spec {
     pub digits: u32,
     pub period: u64,
     pub counter: u64,
+    /// Steam Guard: five-letter codes instead of digits. Always time-based.
+    pub steam: bool,
 }
 
 impl Default for Spec {
@@ -169,6 +177,7 @@ impl Default for Spec {
             digits: 6,
             period: 30,
             counter: 0,
+            steam: false,
         }
     }
 }
@@ -184,6 +193,8 @@ pub struct Account {
     pub digits: u32,
     pub period: u64,
     pub counter: u64,
+    /// Steam Guard: five-letter codes, with `digits` set to 5.
+    pub steam: bool,
     pub favorite: bool,
     /// Backup codes from the service, for signing in without this authenticator.
     pub recovery: Vec<RecoveryCode>,
@@ -254,8 +265,13 @@ impl Account {
         if name.is_empty() {
             return Err("Enter an account name.".into());
         }
-        if !(6..=9).contains(&spec.digits) || spec.period == 0 || spec.counter > MAX_COUNTER {
+        // A Steam account's codes are always five letters, whatever digits it gives.
+        let digits_valid = spec.steam || (6..=9).contains(&spec.digits);
+        if !digits_valid || spec.period == 0 || spec.counter > MAX_COUNTER {
             return Err("Check the digits, period and counter.".into());
+        }
+        if spec.steam && spec.kind != Kind::Totp {
+            return Err("Steam codes are time-based.".into());
         }
         decode_secret(&spec.secret)?;
         Ok(Self {
@@ -265,9 +281,10 @@ impl Account {
             secret: normalize_secret(&spec.secret),
             kind: spec.kind,
             algorithm: spec.algorithm,
-            digits: spec.digits,
+            digits: if spec.steam { STEAM_DIGITS } else { spec.digits },
             period: spec.period,
             counter: spec.counter,
+            steam: spec.steam,
             favorite: false,
             recovery: Vec::new(),
             always_show: false,
@@ -290,17 +307,33 @@ impl Account {
             Kind::Totp => unix_seconds / self.period,
             Kind::Hotp => self.counter,
         };
-        // The secret was validated when the account was created.
-        let key = decode_secret(&self.secret).unwrap_or_default();
+        // The secret was validated when the account was created. Only a protected
+        // account that isn't decrypted has none, and its code is never shown.
+        let key = decode_secret(&self.secret);
+        debug_assert!(key.is_ok(), "a code was asked for without the account's key");
+        let Ok(key) = key else {
+            return "-".repeat(self.digits as usize);
+        };
         let digest = self.algorithm.hmac(&key, &step.to_be_bytes());
         let offset = usize::from(digest[digest.len() - 1] & 15);
         let value =
             u32::from_be_bytes(digest[offset..offset + 4].try_into().unwrap()) & 0x7fff_ffff;
+        if self.steam {
+            let mut value = value as usize;
+            return (0..STEAM_DIGITS)
+                .map(|_| {
+                    let c = STEAM_ALPHABET[value % STEAM_ALPHABET.len()] as char;
+                    value /= STEAM_ALPHABET.len();
+                    c
+                })
+                .collect();
+        }
         let code = value % 10u32.pow(self.digits);
         format!("{code:0width$}", width = self.digits as usize)
     }
 
-    /// Settings that identify the same account regardless of its counter.
+    /// Settings that identify the same account regardless of its counter. A Steam account
+    /// also differs by `steam`.
     pub fn identity(&self) -> (&str, &str, &str, Kind, Algorithm, u32, u64) {
         (
             &self.name,
@@ -334,6 +367,10 @@ impl Account {
             self.algorithm.as_str(),
             self.digits
         ));
+        // The convention other authenticators read Steam accounts by.
+        if self.steam {
+            uri.push_str("&encoder=steam");
+        }
         match self.kind {
             Kind::Totp => uri.push_str(&format!("&period={}", self.period)),
             Kind::Hotp => uri.push_str(&format!("&counter={}", self.counter)),
@@ -343,19 +380,22 @@ impl Account {
 
     pub fn from_uri(text: &str) -> Result<Self> {
         let uri = Uri::parse(text)?;
-        if uri.scheme != "otpauth" || !matches!(uri.host.as_str(), "totp" | "hotp") {
+        // Some apps write Steam accounts as otpauth://steam links.
+        if uri.scheme != "otpauth" || !matches!(uri.host.as_str(), "totp" | "hotp" | "steam") {
             return Err("Use an otpauth://totp or otpauth://hotp setup link.".into());
         }
         let [label] = uri.path.as_slice() else {
             return Err("Use an otpauth://totp or otpauth://hotp setup link.".into());
         };
-        let issuer = uri.query("issuer");
-        let separator = match issuer {
-            None => label.find(':'),
-            Some(issuer) if !issuer.is_empty() && label.starts_with(&format!("{issuer}:")) => {
-                Some(issuer.len())
-            }
-            Some(_) => None,
+        let (issuer, name) = match uri.query("issuer") {
+            None => match label.split_once(':') {
+                Some((issuer, name)) => (issuer.to_owned(), name.to_owned()),
+                None => (String::new(), label.clone()),
+            },
+            Some(issuer) => (
+                issuer.to_owned(),
+                strip_issuer(label, issuer).unwrap_or(label.as_str()).to_owned(),
+            ),
         };
         let number = |key: &str, fallback: u64| -> Result<u64> {
             match uri.query(key) {
@@ -379,33 +419,44 @@ impl Account {
                 Algorithm::parse(value).ok_or("The setup link uses an unsupported algorithm.")?
             }
         };
-        let kind = if uri.host == "totp" {
-            Kind::Totp
-        } else {
+        let kind = if uri.host == "hotp" {
             Kind::Hotp
+        } else {
+            Kind::Totp
         };
+        let encoder = uri.query("encoder").unwrap_or_default();
+        let steam = uri.host == "steam" || encoder.eq_ignore_ascii_case("steam");
         if kind == Kind::Hotp && uri.query("counter").is_none() {
             return Err("The HOTP setup link is missing its counter.".into());
         }
         let digits = number("digits", 6)?;
         Self::new(Spec {
-            name: match separator {
-                Some(index) => label[index + 1..].to_owned(),
-                None => label.clone(),
+            // A label of only "Issuer:" names the account after its issuer.
+            name: if name.trim().is_empty() {
+                issuer.clone()
+            } else {
+                name
             },
-            issuer: match (issuer, separator) {
-                (Some(issuer), _) => issuer.to_owned(),
-                (None, Some(index)) => label[..index].to_owned(),
-                (None, None) => String::new(),
-            },
+            issuer,
             secret: uri.query("secret").unwrap_or_default().to_owned(),
             kind,
             algorithm,
             digits: u32::try_from(digits).unwrap_or(0),
             period: number("period", 30)?,
             counter: number("counter", 0)?,
+            steam,
         })
     }
+}
+
+/// The rest of `label` after `issuer` and a colon, such as "alex" from "GitHub:alex".
+/// Letter case is ignored, so "github:alex" with the issuer "GitHub" is "alex" too.
+pub(crate) fn strip_issuer<'a>(label: &'a str, issuer: &str) -> Option<&'a str> {
+    if issuer.is_empty() {
+        return None;
+    }
+    let rest = label.get(issuer.len()..)?.strip_prefix(':')?;
+    (label[..issuer.len()].to_lowercase() == issuer.to_lowercase()).then_some(rest)
 }
 
 /// The parts of a URI that setup links use.
@@ -582,6 +633,67 @@ mod tests {
         assert!(decode_secret("JBSWY3DP1").is_err());
         assert!(decode_secret("").is_err());
         assert!(decode_secret("B").is_err());
+    }
+
+    #[test]
+    fn drops_bits_left_after_the_last_byte() {
+        // 20 characters are 100 bits: 12 bytes, and four bits that are 0001 here.
+        let key = decode_secret("JBSWY3DPEHPK3PXPJBSB").unwrap();
+        assert_eq!(key.len(), 12);
+        assert_eq!(key, decode_secret("JBSWY3DPEHPK3PXPJBSA").unwrap());
+        assert!(Account::from_uri("otpauth://totp/a?secret=JBSWY3DPEHPK3PXPJBSB").is_ok());
+    }
+
+    #[test]
+    fn makes_steam_codes() {
+        let link = "otpauth://totp/Steam:alex?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&issuer=Steam&encoder=steam";
+        let a = Account::from_uri(link).unwrap();
+        assert!(a.steam);
+        assert_eq!((a.kind, a.digits, a.period), (Kind::Totp, 5, 30));
+        // HMAC-SHA1 of RFC 6238's key at 59 seconds, in Steam's letters.
+        assert_eq!(a.code(59), "PV9M4");
+        for time in [0, 1_111_111_109, 1_700_000_000, 2_000_000_000] {
+            let code = a.code(time);
+            assert_eq!(code.len(), 5);
+            assert!(code.bytes().all(|c| STEAM_ALPHABET.contains(&c)), "{code}");
+            assert_eq!(code, a.code(time));
+        }
+
+        let exported = a.to_uri();
+        assert!(exported.contains("&encoder=steam"), "{exported}");
+        let restored = Account::from_uri(&exported).unwrap();
+        assert_eq!(restored.identity(), a.identity());
+        assert!(restored.steam);
+
+        let other = Account::from_uri(
+            "otpauth://steam/Steam:alex?secret=GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ&digits=5",
+        )
+        .unwrap();
+        assert!(other.steam);
+        assert_eq!(other.code(59), "PV9M4");
+        // Ordinary accounts are unchanged.
+        let plain = Account::from_uri("otpauth://totp/a?secret=JBSWY3DP").unwrap();
+        assert!(!plain.steam && !plain.to_uri().contains("encoder"));
+    }
+
+    #[test]
+    fn names_accounts_after_their_issuer_when_the_label_has_no_name() {
+        for link in [
+            "otpauth://totp/GitHub:?secret=JBSWY3DP&issuer=GitHub",
+            "otpauth://totp/?secret=JBSWY3DP&issuer=GitHub",
+            "otpauth://totp/GitHub:%20?secret=JBSWY3DP",
+        ] {
+            let a = Account::from_uri(link).unwrap();
+            assert_eq!((a.issuer.as_str(), a.name.as_str()), ("GitHub", "GitHub"));
+        }
+        // The issuer is taken off the label whatever its letter case.
+        let link = "otpauth://totp/github:alex?secret=JBSWY3DP&issuer=GitHub";
+        let b = Account::from_uri(link).unwrap();
+        assert_eq!((b.issuer.as_str(), b.name.as_str()), ("GitHub", "alex"));
+        assert_eq!(strip_issuer("GITHUB:alex", "GitHub"), Some("alex"));
+        assert_eq!(strip_issuer("GitLab:alex", "GitHub"), None);
+        assert_eq!(strip_issuer("Git", "GitHub"), None);
+        assert_eq!(strip_issuer("alex", ""), None);
     }
 
     #[test]

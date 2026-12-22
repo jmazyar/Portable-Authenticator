@@ -5,6 +5,7 @@
 //! download is checked against the release's SHA-256 checksums before it is used.
 
 use std::fs;
+use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -79,14 +80,17 @@ fn curl(args: &[&str]) -> Result<Vec<u8>, String> {
     )
 }
 
-/// Runs the system's `curl` and returns what it downloaded, or `unavailable` when curl
-/// can't run and `failed` when the download fails.
+/// Runs the system's `curl` over HTTPS only, and returns what it downloaded, or
+/// `unavailable` when curl can't run and `failed` when the download fails. Put addresses
+/// after `--`, so none can be read as an option.
 pub(crate) fn curl_with(args: &[&str], unavailable: &str, failed: &str) -> Result<Vec<u8>, String> {
     #[cfg(windows)]
     let curl = windows_program(r"System32\curl.exe");
     #[cfg(not(windows))]
     let curl = "curl";
+    // `-q` must come first: it makes curl ignore any `.curlrc` settings file.
     let output = command(curl)
+        .args(["-q", "--proto", "=https", "--proto-redir", "=https"])
         .args(["--fail", "--silent", "--show-error", "--location"])
         .args(["--user-agent", "portable-authenticator"])
         .args(args)
@@ -110,6 +114,7 @@ pub fn check() -> Result<Option<Release>, String> {
         "20",
         "--header",
         "Accept: application/vnd.github+json",
+        "--",
         &api,
     ])?;
     let release: serde_json::Value = serde_json::from_slice(&body).map_err(|_| UNEXPECTED)?;
@@ -122,24 +127,48 @@ pub fn check() -> Result<Option<Release>, String> {
         return Ok(None);
     }
     let asset_name = asset_name().ok_or("There is no download for this computer.")?;
+    // Only addresses in this app's own repository are opened or downloaded.
+    let checked = |url: Option<&str>, missing: &str| -> Result<String, String> {
+        let url = url.ok_or(missing)?;
+        if from_repository(url) {
+            Ok(url.to_owned())
+        } else {
+            Err(UNEXPECTED.into())
+        }
+    };
     let url = |name: &str| {
         release["assets"]
             .as_array()?
             .iter()
             .find(|asset| asset["name"] == name)?["browser_download_url"]
             .as_str()
-            .map(str::to_owned)
+    };
+    let page = match release["html_url"].as_str() {
+        Some(page) => checked(Some(page), UNEXPECTED)?,
+        None => REPOSITORY.to_owned(),
     };
     Ok(Some(Release {
-        page: release["html_url"]
-            .as_str()
-            .unwrap_or(REPOSITORY)
-            .to_owned(),
-        asset_url: url(asset_name).ok_or("This release has no download for this computer.")?,
-        sums_url: url("SHA256SUMS.txt").ok_or(UNEXPECTED)?,
+        page,
+        asset_url: checked(
+            url(asset_name),
+            "This release has no download for this computer.",
+        )?,
+        sums_url: checked(url("SHA256SUMS.txt"), UNEXPECTED)?,
         asset_name: asset_name.to_owned(),
         version,
     }))
+}
+
+/// Whether `url` is a page or file in this app's repository on GitHub.
+fn from_repository(url: &str) -> bool {
+    let prefix = format!("{REPOSITORY}/");
+    // GitHub ignores the case of owner and repository names.
+    let same_repository = url
+        .get(..prefix.len())
+        .is_some_and(|start| start.eq_ignore_ascii_case(&prefix));
+    same_repository
+        && !url.contains("..")
+        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
 /// Compares `1.2.3` style versions. Missing numbers count as zero, so a release tagged
@@ -183,10 +212,11 @@ pub fn install(release: &Release, work: &Path) -> Result<Launch, String> {
         "900",
         "--output",
         &file_text,
+        "--",
         &release.asset_url,
     ])?;
 
-    let sums = curl(&["--max-time", "60", &release.sums_url])?;
+    let sums = curl(&["--max-time", "60", "--", &release.sums_url])?;
     let expected = String::from_utf8_lossy(&sums)
         .lines()
         .find_map(|line| {
@@ -194,16 +224,30 @@ pub fn install(release: &Release, work: &Path) -> Result<Launch, String> {
             (name.trim().trim_start_matches('*') == release.asset_name).then(|| hash.to_lowercase())
         })
         .ok_or("The release has no checksum for this download.")?;
-    let bytes = fs::read(&file).map_err(|_| "Could not read the download.")?;
-    let actual: String = Sha256::digest(&bytes)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect();
+    let actual = sha256_hex(&file).map_err(|_| "Could not read the download.")?;
     if actual != expected {
         let _ = fs::remove_dir_all(work);
         return Err("The download did not match its checksum, so it was not installed.".into());
     }
     platform::install(&file, work)
+}
+
+/// The SHA-256 of a file in hexadecimal, read in pieces so a large download is never
+/// held in memory whole.
+fn sha256_hex(path: &Path) -> io::Result<String> {
+    let mut file = fs::File::open(path)?;
+    let mut hasher = Sha256::new();
+    let mut buffer = vec![0; 64 * 1024];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => hasher.update(&buffer[..read]),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let hash = hasher.finalize();
+    Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Starts the new version. The caller then quits, which frees the single-instance port.
@@ -412,7 +456,41 @@ pub(crate) fn open_release_page() {
 
 #[cfg(test)]
 mod tests {
-    use super::is_newer;
+    use super::*;
+
+    #[test]
+    fn only_trusts_addresses_in_this_repository() {
+        let release = format!("{REPOSITORY}/releases/download/v1.2.0/SHA256SUMS.txt");
+        assert!(from_repository(&release));
+        assert!(from_repository(&format!("{REPOSITORY}/releases/tag/v1.2.0")));
+        assert!(from_repository(&release.to_uppercase().replacen("HTTPS", "https", 1)));
+        assert!(!from_repository(REPOSITORY), "the repository itself has no file");
+        assert!(!from_repository(&format!("{REPOSITORY}-fork/releases/tag/v1")));
+        assert!(!from_repository(&format!("{REPOSITORY}/../../other/repo")));
+        assert!(!from_repository(&format!("{REPOSITORY}/releases/x y")));
+        assert!(!from_repository("https://github.com/someone/else/releases/tag/v1"));
+        assert!(!from_repository("http://github.com/a/b/releases/tag/v1"));
+        assert!(!from_repository("--output=/tmp/x"));
+        assert!(!from_repository(""));
+    }
+
+    #[test]
+    fn hashes_files_in_pieces() {
+        let path = std::env::temp_dir().join(crate::otp::new_account_id());
+        fs::write(&path, "abc").unwrap();
+        assert_eq!(
+            sha256_hex(&path).unwrap(),
+            "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+        );
+        let big = vec![7u8; 200 * 1024];
+        fs::write(&path, big.as_slice()).unwrap();
+        let expected: String = Sha256::digest(big.as_slice())
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect();
+        assert_eq!(sha256_hex(&path).unwrap(), expected);
+        fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn compares_versions() {

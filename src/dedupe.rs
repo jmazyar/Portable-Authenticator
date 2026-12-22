@@ -1,7 +1,7 @@
 //! Decides which imported accounts are new, and keeps their names apart from the
 //! accounts already in the vault.
 
-use crate::otp::Account;
+use crate::otp::{Account, decode_secret};
 
 /// Whether `name` is `base` itself or `base` with a number added, such as `base (2)`.
 fn is_numbered(name: &str, base: &str) -> bool {
@@ -14,19 +14,28 @@ fn is_numbered(name: &str, base: &str) -> bool {
         .is_some_and(|n| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// Whether `incoming` is `existing`, possibly imported earlier under a numbered name.
-/// The HOTP counter is ignored, so importing again can't rewind it. A protected account
-/// has no readable key, so it matches only the same encrypted copy: two different
-/// protected accounts with the same name and settings are both kept.
+/// Whether `incoming` is `existing`. The HOTP counter is ignored, so importing again
+/// can't rewind it. An account with the same key and settings is the same account
+/// whatever it is called, so a key written in another case or with spaces matches too.
+/// A protected account has no readable key, so it matches only the same encrypted copy,
+/// possibly imported earlier under a numbered name: two different protected accounts with
+/// the same name and settings are both kept.
 fn same_account(existing: &Account, incoming: &Account) -> bool {
-    if existing.locked != incoming.locked {
+    if existing.locked != incoming.locked || existing.steam != incoming.steam {
         return false;
     }
     let (_, issuer, secret, kind, algorithm, digits, period) = existing.identity();
     let (_, issuer2, secret2, kind2, algorithm2, digits2, period2) = incoming.identity();
-    (issuer, secret, kind, algorithm, digits, period)
-        == (issuer2, secret2, kind2, algorithm2, digits2, period2)
-        && is_numbered(&existing.name, &incoming.name)
+    if (kind, algorithm, digits, period) != (kind2, algorithm2, digits2, period2) {
+        return false;
+    }
+    if existing.locked.is_none() {
+        return match (decode_secret(secret), decode_secret(secret2)) {
+            (Ok(key), Ok(key2)) => key == key2,
+            _ => secret == secret2,
+        };
+    }
+    issuer == issuer2 && secret == secret2 && is_numbered(&existing.name, &incoming.name)
 }
 
 fn same_label(a: &Account, issuer: &str, name: &str) -> bool {
@@ -118,6 +127,20 @@ mod tests {
         assert_eq!(names(&added), ["alex (2)"]);
         let vault: Vec<Account> = existing.into_iter().chain(added).collect();
         assert!(new_accounts(&vault, vec![other]).is_empty());
+    }
+
+    #[test]
+    fn skips_the_same_key_under_another_name() {
+        let existing = vec![account("GitHub", "alex", "JBSWY3DPEHPK3PXP")];
+        let again = vec![
+            account("github", "Alex Smith", "jbsw y3dp ehpk 3pxp"),
+            account("", "alex@example.com", "JBSWY3DPEHPK3PXP===="),
+        ];
+        assert!(new_accounts(&existing, again).is_empty());
+        // The same key with other settings is another account.
+        let mut longer = account("GitHub", "alex", "JBSWY3DPEHPK3PXP");
+        longer.digits = 8;
+        assert_eq!(names(&new_accounts(&existing, vec![longer])), ["alex (2)"]);
     }
 
     #[test]

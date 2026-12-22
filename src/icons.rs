@@ -149,6 +149,16 @@ pub fn image(id: &str, icon: &str) -> Option<slint::Image> {
     })
 }
 
+/// Forgets the decoded icons of accounts for which `keep` is false.
+pub fn retain(keep: impl Fn(&str) -> bool) {
+    CACHE.with(|cache| cache.borrow_mut().retain(|id, _| keep(id.as_str())));
+}
+
+/// Forgets every decoded icon, when the vault is locked.
+pub fn clear() {
+    CACHE.with(|cache| cache.borrow_mut().clear());
+}
+
 thread_local! {
     /// The account whose icon the picker is choosing.
     static PICKING: RefCell<Option<String>> = const { RefCell::new(None) };

@@ -35,7 +35,7 @@ pub(crate) fn copy_to_clipboard(text: String) -> bool {
             .as_mut()
             .is_some_and(|c| set_private_text(c, text.clone()));
         if ok {
-            app.copied = Some(text);
+            app.copied = Some(zeroize::Zeroizing::new(text));
             app.clipboard_timer.start(
                 TimerMode::SingleShot,
                 Duration::from_secs(30),
@@ -53,7 +53,8 @@ pub(crate) fn clear_clipboard() {
         let (Some(code), Some(clipboard)) = (app.copied.take(), app.clipboard.as_mut()) else {
             return;
         };
-        if clipboard.get_text().is_ok_and(|text| text == code) {
+        let text = clipboard.get_text().map(zeroize::Zeroizing::new);
+        if text.is_ok_and(|text| *text == *code) {
             let _ = clipboard.clear();
         }
     });
