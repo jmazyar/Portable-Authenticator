@@ -1,10 +1,10 @@
 # Release Portable Authenticator
 
-The [Build/Release workflow](../.github/workflows/release.yml) builds the downloads and publishes them on the Releases page. It also runs the checks and renders screenshots when selected. You start every release by hand from the **Actions** tab. Nothing builds or publishes on push.
+The [Build/Release workflow](../.github/workflows/release.yml) builds the downloads and publishes them on the Releases page. It also runs the checks and updates the README screenshots when selected. You start every release by hand from the **Actions** tab. Nothing builds or publishes on push.
 
 ## Make a release
 
-1. Push the commit you want to release. If the UI changed, run Build/Release first with **Checks only** and **Render screenshots**, with **Shots** set to `unlock accounts accounts-light add-account icon-picker secret recovery settings`, the images the README shows, then copy them into `assets/screenshots/`.
+1. Push the commit you want to release. If the UI changed, tick **Update README screenshots** in this run or in a **Checks only** run before it.
 2. On GitHub, open **Actions → Build/Release → Run workflow**.
 3. Fill in the form:
 
@@ -12,9 +12,10 @@ The [Build/Release workflow](../.github/workflows/release.yml) builds the downlo
    | --- | --- |
    | Use workflow from | The branch to build, usually `main`. |
    | Tag | For example `v0.1` or `v1.1.0`. Required to publish. Missing numbers count as zero: `v0.1` builds as version 0.1.0, while the tag and release keep the name `v0.1`. A suffix such as `v1.1.0-beta.1` marks the release as a pre-release. With **Build only** it can stay empty. |
-   | What to do | **Publish release** tags the commit and publishes the release right away. **Build only** keeps the files as workflow artifacts and creates no tag or release. **Checks only** builds nothing and runs only the checks or screenshots selected. |
+   | What to do | **Publish release** tags the commit and publishes the release right away. **Build only** keeps the files as workflow artifacts and creates no tag or release. **Checks only** builds nothing and runs only the checks and screenshots selected. |
    | Run checks | Formatting, Clippy for the Linux and Windows code, and the tests. With **Publish release**, nothing is published unless they pass. |
-   | Render screenshots | Renders the screens named in **Shots**, or all of them when it's empty, and attaches them to the run as `screenshots`. |
+   | Update README screenshots | Renders the images the README shows, runs the checks, and once they pass commits the images to `assets/screenshots/` on the branch, in the name of whoever started the run. Pull afterwards. |
+   | Other screens | Screens to render for a look, such as `cards-small min-settings`, attached to the run as `screens` and not committed. The names are the `shot(...)` calls in [render.rs](screenshots/render.rs). |
    | Platform checkboxes | The builds to include. The downloads table lists only the files that were built. |
 
 4. Click **Run workflow**. The run builds the selected platforms. Each build lists its file sizes in the run summary. Last, it tags the commit and creates the release.

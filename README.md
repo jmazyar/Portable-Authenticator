@@ -16,17 +16,31 @@
   <a href="#download"><img alt="Download the latest version" height="50" src="https://img.shields.io/badge/%E2%AC%87%20Download%20the%20latest%20version-16A34A?style=for-the-badge&logo=github&logoColor=white"></a>
 </p>
 
-| Dark theme | Light theme |
-| --- | --- |
-| ![Portable Authenticator in the dark theme, showing account cards with service icons, shown and hidden codes](assets/screenshots/accounts.png) | ![The same accounts in the light theme](assets/screenshots/accounts-light.png) |
+<p align="center">
+  <img src="assets/screenshots/accounts.png" height="360" alt="Portable Authenticator in the dark theme, showing account cards with service icons, shown and hidden codes">
+  <img src="assets/screenshots/narrow.png" height="360" alt="The app in a narrow window, just after a code was copied">
+</p>
 
-| Unlock | Add an account | Choose an icon |
-| --- | --- | --- |
-| ![Lock screen asking for the vault password](assets/screenshots/unlock.png) | ![Dialog for adding an account from a key, link, QR image, or the screen, with Verify](assets/screenshots/add-account.png) | ![Icon picker with automatic, initial, and picture options above a searchable grid of service icons](assets/screenshots/icon-picker.png) |
+<details>
+<summary>More screenshots</summary>
 
-| Setup key | Recovery codes | Vault settings |
-| --- | --- | --- |
-| ![The setup key of an account as a QR code and grouped text, with copy buttons](assets/screenshots/secret.png) | ![Recovery codes for an account, with used codes checked off](assets/screenshots/recovery.png) | ![Settings for backups, the vault password, appearance, card size, and updates](assets/screenshots/settings.png) |
+<p align="center">
+  <img src="assets/screenshots/accounts-light.png" width="720" alt="The same accounts in the light theme">
+</p>
+<p align="center">
+  <img src="assets/screenshots/unlock.png" width="360" alt="Lock screen asking for the vault password">
+  <img src="assets/screenshots/add-account.png" width="360" alt="Dialog for adding an account from a key, link, QR image, or the screen, with Verify">
+</p>
+<p align="center">
+  <img src="assets/screenshots/icon-picker.png" width="360" alt="Icon picker with automatic, initial, and picture options above a searchable grid of service icons">
+  <img src="assets/screenshots/secret.png" width="360" alt="The setup key of an account as a QR code and grouped text, with copy buttons">
+</p>
+<p align="center">
+  <img src="assets/screenshots/recovery.png" width="360" alt="Recovery codes for an account, with used codes checked off">
+  <img src="assets/screenshots/settings.png" width="360" alt="Settings for backups, the vault password, automatic locking, appearance, card size, and updates">
+</p>
+
+</details>
 
 ## Contents
 

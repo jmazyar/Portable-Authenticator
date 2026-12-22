@@ -281,7 +281,11 @@ impl Account {
             secret: normalize_secret(&spec.secret),
             kind: spec.kind,
             algorithm: spec.algorithm,
-            digits: if spec.steam { STEAM_DIGITS } else { spec.digits },
+            digits: if spec.steam {
+                STEAM_DIGITS
+            } else {
+                spec.digits
+            },
             period: spec.period,
             counter: spec.counter,
             steam: spec.steam,
@@ -310,7 +314,10 @@ impl Account {
         // The secret was validated when the account was created. Only a protected
         // account that isn't decrypted has none, and its code is never shown.
         let key = decode_secret(&self.secret);
-        debug_assert!(key.is_ok(), "a code was asked for without the account's key");
+        debug_assert!(
+            key.is_ok(),
+            "a code was asked for without the account's key"
+        );
         let Ok(key) = key else {
             return "-".repeat(self.digits as usize);
         };
@@ -394,7 +401,9 @@ impl Account {
             },
             Some(issuer) => (
                 issuer.to_owned(),
-                strip_issuer(label, issuer).unwrap_or(label.as_str()).to_owned(),
+                strip_issuer(label, issuer)
+                    .unwrap_or(label.as_str())
+                    .to_owned(),
             ),
         };
         let number = |key: &str, fallback: u64| -> Result<u64> {

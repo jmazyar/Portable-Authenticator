@@ -2,7 +2,9 @@ name: Build/Release
 
 # Started by hand from the Actions tab: pick the branch, the tag, the platforms, and
 # whether to publish a release, only build the files, or only run the checks. Checks
-# (formatting, Clippy for Linux and Windows, and the tests) and screenshots are optional.
+# (formatting, Clippy for Linux and Windows, and the tests) are optional. Updating the
+# README screenshots renders them, runs the checks, and commits the pictures to the
+# branch once the checks pass.
 on:
   workflow_dispatch:
     inputs:
@@ -11,7 +13,7 @@ on:
         type: string
         default: ''
       mode:
-        description: What to do. Checks only builds nothing and runs the checks or screenshots selected below.
+        description: What to do. Checks only builds nothing and runs the checks and screenshots selected below.
         type: choice
         options:
           - Publish release
@@ -23,11 +25,11 @@ on:
         type: boolean
         default: false
       screenshots:
-        description: Render screenshots and attach them to the run
+        description: Update README screenshots (runs the checks too; committed only when they pass)
         type: boolean
         default: false
       shots:
-        description: Screens to render, separated by spaces, such as "accounts cards-small settings". Empty renders all of them.
+        description: Other screens to render for a look, separated by spaces, such as "cards-small min-settings". Attached to the run, not committed.
         type: string
         default: ''
       windows-x64:
@@ -61,6 +63,8 @@ concurrency:
 
 env:
   CARGO_TERM_COLOR: always
+  # The screens the README shows, in assets/screenshots/.
+  README_SHOTS: accounts narrow accounts-light unlock add-account icon-picker secret recovery settings
 
 jobs:
   # Reads the form: the tag, the version, and the platforms to build.
@@ -68,6 +72,7 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       build: ${{ steps.plan.outputs.build }}
+      checks: ${{ steps.plan.outputs.checks }}
       tag: ${{ steps.plan.outputs.tag }}
       version: ${{ steps.plan.outputs.version }}
       matrix: ${{ steps.plan.outputs.matrix }}
@@ -134,16 +139,20 @@ jobs:
           build=true
           if [[ "$MODE" == 'Checks only' ]]; then
             build=false
-            if [[ "$CHECK" != true && "$SCREENSHOTS" != true ]]; then
-              echo '::error::Checks only needs Run checks or Render screenshots selected.'
+            if [[ "$CHECK" != true && "$SCREENSHOTS" != true && -z "${SHOTS// /}" ]]; then
+              echo '::error::Checks only needs Run checks, Update README screenshots, or screens to render.'
               exit 1
             fi
           elif [[ "$(jq '.include | length' <<< "$matrix")" == 0 ]]; then
             echo '::error::Select at least one platform.'
             exit 1
           fi
+          # README screenshots are committed only after the checks pass, so they run too.
+          checks=false
+          [[ "$CHECK" == true || "$SCREENSHOTS" == true ]] && checks=true
           {
             echo "build=$build"
+            echo "checks=$checks"
             echo "tag=$tag"
             echo "version=${version:-}"
             echo "matrix=$matrix"
@@ -152,15 +161,16 @@ jobs:
             echo "### $MODE: ${tag:-development build}"
             echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
             [[ "$build" == true ]] && echo "Platforms: $(jq -r '[.include[].name] | join(", ")' <<< "$matrix")."
-            [[ "$CHECK" == true ]] && echo 'Checks: formatting, Clippy for Linux and Windows, tests.'
-            [[ "$SCREENSHOTS" == true ]] && echo "Screenshots: ${SHOTS:-all}."
+            [[ "$checks" == true ]] && echo 'Checks: formatting, Clippy for Linux and Windows, tests.'
+            [[ "$SCREENSHOTS" == true ]] && echo 'README screenshots: rendered, and committed if the checks pass.'
+            [[ -n "${SHOTS// /}" ]] && echo "Other screens: $SHOTS."
             true
           } >> "$GITHUB_STEP_SUMMARY"
 
   # Formatting, Clippy on Linux and Windows code, and the tests, when selected.
   check:
     needs: plan
-    if: inputs.check
+    if: needs.plan.outputs.checks == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -184,10 +194,10 @@ jobs:
       - name: Tests
         run: cargo test --locked
 
-  # Screenshots, when selected, attached to the run as one download.
+  # The README screenshots, and any other screens asked for, each attached to the run.
   screenshots:
     needs: plan
-    if: inputs.screenshots
+    if: inputs.screenshots || inputs.shots != ''
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -203,20 +213,75 @@ jobs:
           printf '%s\n' '<?xml version="1.0"?>' '<!DOCTYPE fontconfig SYSTEM "fonts.dtd">' \
             '<fontconfig><alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias></fontconfig>' \
             | sudo tee /etc/fonts/local.conf >/dev/null
-      - name: Render
+      - name: Render the README screenshots
+        if: inputs.screenshots
+        # A development build: its dependencies are optimized (see Cargo.toml), and it
+        # compiles much faster than the size-optimized release profile.
+        run: |
+          mkdir -p readme
+          # shellcheck disable=SC2086 # the names are split on spaces on purpose
+          cargo run --locked --example screenshots -- readme $README_SHOTS
+      - name: Render other screens
+        if: inputs.shots != ''
         env:
           SHOTS: ${{ inputs.shots }}
         run: |
-          mkdir -p screenshots
-          # A development build: its dependencies are optimized (see Cargo.toml), and it
-          # compiles much faster than the size-optimized release profile.
+          mkdir -p screens
           # shellcheck disable=SC2086 # the names are split on spaces on purpose
-          cargo run --locked --example screenshots -- screenshots $SHOTS
+          cargo run --locked --example screenshots -- screens $SHOTS
       - uses: actions/upload-artifact@v4
+        if: inputs.screenshots
         with:
-          name: screenshots
-          path: screenshots/*.png
+          name: readme-screenshots
+          path: readme/*.png
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: inputs.shots != ''
+        with:
+          name: screens
+          path: screens/*.png
+          if-no-files-found: error
+
+  # Commits the README screenshots to the branch once the checks passed. The only job
+  # that pushes.
+  commit-screenshots:
+    needs: [plan, check, screenshots]
+    if: >-
+      !cancelled() && inputs.screenshots && github.ref_type == 'branch'
+      && needs.check.result == 'success' && needs.screenshots.result == 'success'
+    # During a release, a failed push of the pictures must not stop the release.
+    continue-on-error: ${{ inputs.mode == 'Publish release' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      # The branch tip: the pictures go on top of whatever is there now.
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref_name }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: readme-screenshots
+          path: assets/screenshots
+      - name: Commit the screenshots
+        env:
+          ACTOR: ${{ github.actor }}
+          ACTOR_ID: ${{ github.actor_id }}
+        run: |
+          # Committed in the name of whoever started the run, so the history has no bot author.
+          git config user.name "$ACTOR"
+          git config user.email "$ACTOR_ID+$ACTOR@users.noreply.github.com"
+          git add assets/screenshots/*.png
+          if git diff --cached --quiet; then
+            echo 'Screenshots unchanged.'
+            exit 0
+          fi
+          git commit -m 'Update screenshots'
+          # The branch may have moved on while the checks ran.
+          git pull --rebase origin "$GITHUB_REF_NAME"
+          git push origin "HEAD:$GITHUB_REF_NAME"
+          echo "::notice::README screenshots committed as $(git rev-parse --short HEAD)."
 
   build:
     needs: plan

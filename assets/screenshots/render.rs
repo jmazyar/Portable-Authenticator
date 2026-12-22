@@ -3,8 +3,8 @@
 //! `cargo run --example screenshots -- <folder> [name...]` saves the named
 //! screens, or all of them; the names are the `shot(...)` calls below. `min-*` shots use
 //! the smallest window size and `narrow-*` shots its width, to catch cropped controls.
-//! The Build/Release workflow runs it when Render screenshots is selected and attaches
-//! the images to the run. It uses the app's own software renderer, so no display is
+//! The Build/Release workflow runs it for Update README screenshots, and commits the
+//! images once the checks pass. It uses the app's own software renderer, so no display is
 //! needed.
 
 use std::path::PathBuf;
@@ -337,7 +337,10 @@ fn main() {
     let known = known.into_inner();
     let unknown: Vec<&String> = wanted.iter().filter(|w| !known.contains(*w)).collect();
     if !unknown.is_empty() {
-        eprintln!("No screen is named {unknown:?}. The names are: {}", known.join(" "));
+        eprintln!(
+            "No screen is named {unknown:?}. The names are: {}",
+            known.join(" ")
+        );
         std::process::exit(1);
     }
 }

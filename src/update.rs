@@ -462,13 +462,24 @@ mod tests {
     fn only_trusts_addresses_in_this_repository() {
         let release = format!("{REPOSITORY}/releases/download/v1.2.0/SHA256SUMS.txt");
         assert!(from_repository(&release));
-        assert!(from_repository(&format!("{REPOSITORY}/releases/tag/v1.2.0")));
-        assert!(from_repository(&release.to_uppercase().replacen("HTTPS", "https", 1)));
-        assert!(!from_repository(REPOSITORY), "the repository itself has no file");
-        assert!(!from_repository(&format!("{REPOSITORY}-fork/releases/tag/v1")));
+        assert!(from_repository(&format!(
+            "{REPOSITORY}/releases/tag/v1.2.0"
+        )));
+        assert!(from_repository(
+            &release.to_uppercase().replacen("HTTPS", "https", 1)
+        ));
+        assert!(
+            !from_repository(REPOSITORY),
+            "the repository itself has no file"
+        );
+        assert!(!from_repository(&format!(
+            "{REPOSITORY}-fork/releases/tag/v1"
+        )));
         assert!(!from_repository(&format!("{REPOSITORY}/../../other/repo")));
         assert!(!from_repository(&format!("{REPOSITORY}/releases/x y")));
-        assert!(!from_repository("https://github.com/someone/else/releases/tag/v1"));
+        assert!(!from_repository(
+            "https://github.com/someone/else/releases/tag/v1"
+        ));
         assert!(!from_repository("http://github.com/a/b/releases/tag/v1"));
         assert!(!from_repository("--output=/tmp/x"));
         assert!(!from_repository(""));

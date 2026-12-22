@@ -131,7 +131,9 @@ pub(crate) fn row(
 fn matches_search(account: &Account, words: &[&str]) -> bool {
     let name = account.name.to_lowercase();
     let issuer = account.issuer.to_lowercase();
-    words.iter().all(|word| name.contains(word) || issuer.contains(word))
+    words
+        .iter()
+        .all(|word| name.contains(word) || issuer.contains(word))
 }
 
 /// Rebuilds the visible rows after the accounts, page or search change.

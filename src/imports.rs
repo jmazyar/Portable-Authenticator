@@ -675,7 +675,10 @@ mod tests {
         assert!(b.steam && b.name == "gamer");
 
         let encrypted = r#"{"schemaVersion": 4, "services": [], "servicesEncrypted": "abc:def"}"#;
-        assert_eq!(read_setup_links(encrypted).unwrap_err().0, TWO_FAS_ENCRYPTED);
+        assert_eq!(
+            read_setup_links(encrypted).unwrap_err().0,
+            TWO_FAS_ENCRYPTED
+        );
     }
 
     #[test]
