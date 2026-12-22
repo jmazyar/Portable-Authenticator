@@ -17,7 +17,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/accounts.png" height="360" alt="Portable Authenticator in the dark theme, showing account cards with service icons, shown and hidden codes">
+  <img src="assets/screenshots/accounts-light.png" height="360" alt="Portable Authenticator in the light theme, showing account cards with service icons, shown and hidden codes">
   <img src="assets/screenshots/narrow.png" height="360" alt="The app in a narrow window, just after a code was copied">
 </p>
 
@@ -25,7 +25,7 @@
 <summary>More screenshots</summary>
 
 <p align="center">
-  <img src="assets/screenshots/accounts-light.png" width="720" alt="The same accounts in the light theme">
+  <img src="assets/screenshots/accounts.png" width="720" alt="The same accounts in the dark theme">
 </p>
 <p align="center">
   <img src="assets/screenshots/unlock.png" width="360" alt="Lock screen asking for the vault password">
