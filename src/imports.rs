@@ -331,7 +331,7 @@ impl Record<'_> {
 }
 
 /// The accounts of an export's records, counting those that can't be read.
-fn collect(records: impl Iterator<Item = Record<'_>>) -> Imported {
+fn collect<'a>(records: impl Iterator<Item = Record<'a>>) -> Imported {
     let mut import = Imported::default();
     for record in records {
         match record.account() {
