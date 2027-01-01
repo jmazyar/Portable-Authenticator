@@ -16,7 +16,7 @@ pub const VAULT_FILE: &str = "authenticator.vault";
 const SETTINGS_FILE: &str = "settings.json";
 /// The smallest window the layout supports, matching the window's minimum size.
 const MIN_WIDTH: u32 = 360;
-const MIN_HEIGHT: u32 = 480;
+const MIN_HEIGHT: u32 = 512;
 const MAX_SIZE: u32 = 16_000;
 /// Theme choices, in the order of the Appearance setting.
 const THEMES: [&str; 3] = ["system", "light", "dark"];
@@ -86,7 +86,7 @@ pub struct Settings {
     pub always_on_top: bool,
     /// Copy a code when it is shown.
     pub copy_automatically: bool,
-    /// Look for a newer version when the app starts.
+    /// Look for a newer build when the app starts.
     pub check_for_updates: bool,
     pub start_minimized: bool,
     /// The window size when the app last closed, in logical pixels.

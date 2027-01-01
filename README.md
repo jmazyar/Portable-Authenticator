@@ -6,14 +6,18 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/jmazyar/portable-authenticator/releases/latest"><img alt="Latest release" src="https://img.shields.io/github/v/release/jmazyar/portable-authenticator?label=release&sort=semver"></a>
   <a href="https://github.com/jmazyar/portable-authenticator/releases"><img alt="Downloads" src="https://img.shields.io/github/downloads/jmazyar/portable-authenticator/total?label=downloads&color=brightgreen"></a>
   <a href="https://www.rust-lang.org/"><img alt="Built with Rust" src="https://img.shields.io/badge/built%20with-Rust-CE422B?logo=rust&logoColor=white"></a>
   <a href="https://slint.dev/"><img alt="Built with Slint" src="https://img.shields.io/badge/built%20with-Slint-2379F4?logo=slint&logoColor=white"></a>
 </p>
 
 <p align="center">
-  <a href="#download"><img alt="Download the latest version" height="50" src="https://img.shields.io/badge/%E2%AC%87%20Download%20the%20latest%20version-16A34A?style=for-the-badge&logo=github&logoColor=white"></a>
+  <a href="#download"><img alt="Download" height="50" src="https://img.shields.io/badge/%E2%AC%87%20Download-16A34A?style=for-the-badge&logo=github&logoColor=white"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/sponsors/jmazyar"><img alt="Sponsor" src="https://img.shields.io/badge/Sponsor-EA4AAA?style=for-the-badge&logo=githubsponsors&logoColor=white"></a>
+  <a href="https://paypal.me/JMazyar"><img alt="Donate with PayPal" src="https://img.shields.io/badge/PayPal-003087?style=for-the-badge&logo=paypal&logoColor=white"></a>
 </p>
 
 <p align="center">
@@ -62,9 +66,9 @@
 - Search, favorites, renaming, and drag-and-drop reordering.
 - Encrypted backups, plain-text export of setup links, and import of both.
 - Optional password: create a vault without one, and add or remove a password later. A protected vault can lock itself after 1, 5, or 15 minutes without use.
-- Light and dark themes that follow your system, or a fixed choice.
+- Light and dark themes that follow your system, or a fixed choice, in a window with a slim title bar of its own.
 - Options to keep the window on top of other windows and to start minimized.
-- Automatic updates from GitHub releases, checked against their published checksums.
+- Updates from GitHub with one click, checked against their published checksums.
 - Copied codes are kept out of clipboard history and cloud clipboard sync, and cleared after 30 seconds.
 - Keyboard shortcuts: **Ctrl+F** search, **Ctrl+N** add an account, **Ctrl+L** lock, **Ctrl+1**, **2**, **3** small, medium, or large cards (**Cmd** on macOS).
 - One copy at a time for each folder: opening the app again brings the running window to the front, while a copy in another folder runs on its own with its own vault.
@@ -79,6 +83,8 @@ Download the file for your computer from the [latest release](https://github.com
 | Windows 10 and 11 | [x64](https://github.com/jmazyar/portable-authenticator/releases/latest/download/portable-authenticator-windows-x64.exe) or [ARM64](https://github.com/jmazyar/portable-authenticator/releases/latest/download/portable-authenticator-windows-arm64.exe) |
 | Linux | [x64](https://github.com/jmazyar/portable-authenticator/releases/latest/download/portable-authenticator-linux-x64.tar.gz) or [ARM64](https://github.com/jmazyar/portable-authenticator/releases/latest/download/portable-authenticator-linux-arm64.tar.gz) |
 | macOS 11 and later | [Universal](https://github.com/jmazyar/portable-authenticator/releases/latest/download/portable-authenticator-macos-universal.zip) |
+
+The links always give the newest files. If one does not work, the [newest release](https://github.com/jmazyar/portable-authenticator/releases/latest) has no file for that system.
 
 Put the file in a folder you can write to, then open it. The files are unsigned:
 
@@ -105,13 +111,14 @@ Put the file in a folder you can write to, then open it. The files are unsigned:
 - **Recovery codes** in the account menu keeps the backup codes a service gives you when you turn on two-factor sign-in. Paste them or import the text file the service offers. Check a code once you have used it. **Save to file** writes the list as plain text, for example to store in a password manager.
 - **Vault settings → Appearance** chooses the system, light, or dark theme, and small, medium, or large cards. The lock screen has a button that switches between light and dark. **Keep window on top** shows the app above other windows while you copy codes. These settings, and the window's size, are remembered for the next start.
 - **Start minimized** opens the app in the taskbar. The `--minimized` argument does the same for one start, for example in a startup shortcut.
-- **Check for updates**, on by default, asks GitHub for a newer release a few seconds after the app starts. When one is available, a banner offers **Update**. The app downloads the file for your computer, checks it against the release's SHA-256 checksums, replaces itself, and restarts. **Vault settings** shows the version and has **Check now**. Apart from downloading a QR image from an address you enter, this is the only time the app uses the network; it runs the system `curl`, included in Windows 10 and later, macOS, and most Linux desktops. Development builds don't check.
+- **Check for updates**, on by default, asks GitHub for a newer build a few seconds after the app starts. When there is one, a banner offers **Update**. The app downloads the file for your computer, checks it against the release's SHA-256 checksums, replaces itself, and restarts. **Vault settings** also has **Check now**. Apart from downloading a QR image from an address you enter, this is the only time the app itself uses the network; it runs the system `curl`, included in Windows 10 and later, macOS, and most Linux desktops. Development builds don't check.
+- The window has its own title bar. Drag it to move the window, and double-click it to maximize. On Windows and Linux, drag the window's edges to resize it. macOS keeps its round buttons.
 - **Vault settings** also saves encrypted backups, imports them, exports setup links, and sets, changes, or removes the vault password.
 - **Lock after inactivity** in **Vault settings**, off by default, locks a vault that has a password once the app has had no keyboard or mouse input for 1, 5, or 15 minutes, and after the computer has slept for that long or more than two minutes. It waits for work in progress, such as an unlock or import, to finish. **Lock vault** and **Ctrl+L** lock it at any time.
 
 ## Where the vault is kept
 
-Everything the app saves goes in one folder, **Portable Authenticator Data**, beside the executable, or beside **Portable Authenticator.app** on macOS. Nothing is written to system folders. The folder appears the first time the app saves something, and holds:
+Everything the app saves goes in one folder, **Portable Authenticator Data**, beside the executable, or beside **Portable Authenticator.app** on macOS. Nothing is written to system folders. The folder appears when the app starts, and holds:
 
 | File | Contents |
 | --- | --- |
@@ -149,12 +156,12 @@ To back up or move everything, copy the app together with this folder.
 
 ### Build
 
-Windows, Linux, and macOS executables are built by the Build/Release workflow on GitHub. To build locally, install Rust 1.89 or later and, on Linux, the Fontconfig and FreeType development packages, then run `cargo build --release`.
+Windows, Linux, and macOS executables are built by the Build/Release workflow on GitHub. It publishes them as the only release, in place of the one before. To build locally, install Rust 1.89 or later and, on Linux, the Fontconfig and FreeType development packages, then run `cargo build --release`.
 
 ### Project layout
 
 | Folder | Contents |
 | --- | --- |
 | [src/](src/) | The app in Rust. `main.rs` holds the app state, opening and locking the vault, and the window's callbacks. The parts: `accounts.rs` (cards and their menu), `reorder.rs` (drag and drop), `dialogs.rs`, `clipboard.rs`, `icons.rs` and `graphics.rs` (icons and QR codes), `vault.rs` and `protect.rs` (encryption), `otp.rs` (codes), `imports.rs` and `dedupe.rs` (adding accounts without duplicates), `files.rs`, `recovery.rs`, `capture.rs` (screen scan), `update.rs`, `instance.rs` (one copy at a time), and `location.rs` (the data folder and settings). |
-| [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `widgets.slint` and `theme.slint`. |
+| [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `title-bar.slint` (the window's own title bar), `about.slint`, `widgets.slint` and `theme.slint`. |
 | [assets/](assets/) | The app icon, the Windows manifest, the [service icons](assets/icons/README.md), the README images with the [program that renders the screenshots](assets/screenshots/render.rs), [sample vaults](assets/tests/) for the tests, and [how to make a release](assets/releases.md). |

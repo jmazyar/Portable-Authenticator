@@ -1,37 +1,69 @@
-//! Finds a newer release on GitHub and installs it in place of the running app.
+//! Finds a newer build on GitHub and installs it in place of the running app.
 //!
 //! Downloads go through the system's own `curl`, and archives are unpacked with `tar`
 //! on Linux and `ditto` on macOS, so the app needs no TLS library of its own. Every
 //! download is checked against the release's SHA-256 checksums before it is used.
 
+use std::ffi::OsString;
 use std::fs;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::time::Duration;
 
 use sha2::{Digest, Sha256};
 
 use crate::location::{save_window_size, update_dir};
 use crate::{background, notice, window, with};
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
-/// Passed to the new version after an update, so it waits for this one to exit.
+/// Passed to the new build after an update, so it waits for this one to exit.
 pub const AFTER_UPDATE: &str = "--after-update";
 
-#[derive(Clone, Debug)]
+/// The newest release. There is only one at a time, and it has no version: its
+/// `build.txt` holds the number of its build, which grows with every release.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Release {
-    pub version: String,
-    /// The release page, for its notes.
-    pub page: String,
-    asset_name: String,
-    asset_url: String,
-    sums_url: String,
+    build: u64,
+    /// The SHA-256 of the download for this computer, if the release has one.
+    checksum: Option<String>,
 }
 
-/// Development builds have no version to compare, so they never update.
+impl Release {
+    /// Reads `build.txt`: the line `build 7`, then one with the checksum and the name of
+    /// each file.
+    fn parse(text: &str, file: &str) -> Option<Self> {
+        let (mut build, mut checksum) = (None, None);
+        for (first, rest) in text.lines().filter_map(|line| line.split_once(' ')) {
+            let rest = rest.trim().trim_start_matches('*');
+            match first {
+                "build" => build = rest.parse().ok(),
+                _ if first.len() == 64 && rest == file => {
+                    checksum = Some(first.to_ascii_lowercase());
+                }
+                _ => {}
+            }
+        }
+        Some(Self {
+            build: build?,
+            checksum,
+        })
+    }
+}
+
+/// The number of this build, which is never shown. Only builds made for a release have one.
+fn this_build() -> Option<u64> {
+    option_env!("PORTABLE_AUTHENTICATOR_BUILD_NUMBER")?.parse().ok()
+}
+
+/// Development builds have no number to compare, so they never update.
 pub fn enabled() -> bool {
-    VERSION != "0.0.0"
+    this_build().is_some()
+}
+
+/// Where the newest release has `file`.
+fn address(file: &str) -> String {
+    format!("{REPOSITORY}/releases/latest/download/{file}")
 }
 
 /// The release file built for this computer.
@@ -102,97 +134,22 @@ pub(crate) fn curl_with(args: &[&str], unavailable: &str, failed: &str) -> Resul
     Ok(output.stdout)
 }
 
-/// Asks GitHub for the latest release. `None` means this version is current.
+/// Asks GitHub for the newest release. `None` means this build is current.
 pub fn check() -> Result<Option<Release>, String> {
-    const UNEXPECTED: &str = "GitHub sent an unexpected answer. Try again later.";
-    let api = format!(
-        "{}/releases/latest",
-        REPOSITORY.replacen("https://github.com/", "https://api.github.com/repos/", 1)
-    );
-    let body = curl(&[
-        "--max-time",
-        "20",
-        "--header",
-        "Accept: application/vnd.github+json",
-        "--",
-        &api,
-    ])?;
-    let release: serde_json::Value = serde_json::from_slice(&body).map_err(|_| UNEXPECTED)?;
-    let version = release["tag_name"]
-        .as_str()
-        .ok_or(UNEXPECTED)?
-        .trim_start_matches('v')
-        .to_owned();
-    if !is_newer(&version, VERSION) {
+    let file = asset_name().ok_or("There is no download for this computer.")?;
+    let text = curl(&["--max-time", "20", "--", &address("build.txt")])?;
+    let release = Release::parse(&String::from_utf8_lossy(&text), file)
+        .ok_or("GitHub sent an unexpected answer. Try again later.")?;
+    if Some(release.build) <= this_build() {
         return Ok(None);
     }
-    let asset_name = asset_name().ok_or("There is no download for this computer.")?;
-    // Only addresses in this app's own repository are opened or downloaded.
-    let checked = |url: Option<&str>, missing: &str| -> Result<String, String> {
-        let url = url.ok_or(missing)?;
-        if from_repository(url) {
-            Ok(url.to_owned())
-        } else {
-            Err(UNEXPECTED.into())
-        }
-    };
-    let url = |name: &str| {
-        release["assets"]
-            .as_array()?
-            .iter()
-            .find(|asset| asset["name"] == name)?["browser_download_url"]
-            .as_str()
-    };
-    let page = match release["html_url"].as_str() {
-        Some(page) => checked(Some(page), UNEXPECTED)?,
-        None => REPOSITORY.to_owned(),
-    };
-    Ok(Some(Release {
-        page,
-        asset_url: checked(
-            url(asset_name),
-            "This release has no download for this computer.",
-        )?,
-        sums_url: checked(url("SHA256SUMS.txt"), UNEXPECTED)?,
-        asset_name: asset_name.to_owned(),
-        version,
-    }))
-}
-
-/// Whether `url` is a page or file in this app's repository on GitHub.
-fn from_repository(url: &str) -> bool {
-    let prefix = format!("{REPOSITORY}/");
-    // GitHub ignores the case of owner and repository names.
-    let same_repository = url
-        .get(..prefix.len())
-        .is_some_and(|start| start.eq_ignore_ascii_case(&prefix));
-    same_repository
-        && !url.contains("..")
-        && !url.chars().any(|c| c.is_whitespace() || c.is_control())
-}
-
-/// Compares `1.2.3` style versions. Missing numbers count as zero, so a release tagged
-/// `v0.1` matches a build of version `0.1.0`. A pre-release such as `1.2.3-beta.1` comes
-/// before `1.2.3` itself.
-pub fn is_newer(candidate: &str, current: &str) -> bool {
-    fn parse(version: &str) -> Option<(u64, u64, u64, bool)> {
-        let (numbers, pre) = match version.split_once('-') {
-            Some((numbers, _)) => (numbers, true),
-            None => (version, false),
-        };
-        let mut parts = numbers.split('.').map(|p| p.parse::<u64>().ok());
-        let mut next = |required: bool| match parts.next() {
-            Some(part) => part,
-            None if required => None,
-            None => Some(0),
-        };
-        let version = (next(true)?, next(false)?, next(false)?, !pre);
-        parts.next().is_none().then_some(version)
+    if release.checksum.is_none() {
+        return Err("There is a newer build, but it has no download for this computer.".into());
     }
-    matches!((parse(candidate), parse(current)), (Some(c), Some(v)) if c > v)
+    Ok(Some(release))
 }
 
-/// How to start the new version once it is in place.
+/// How to start the new build once it is in place.
 pub enum Launch {
     Program(PathBuf),
     /// A macOS app bundle, started with `open`.
@@ -200,12 +157,17 @@ pub enum Launch {
     Bundle(PathBuf),
 }
 
-/// Downloads, checks and installs `release`, keeping the old version beside it until
+/// Downloads, checks and installs `release`, keeping the old build beside it until
 /// the next start. `work` is an empty folder on the same drive as the app.
 pub fn install(release: &Release, work: &Path) -> Result<Launch, String> {
+    let name = asset_name().ok_or("There is no download for this computer.")?;
+    let expected = release
+        .checksum
+        .as_deref()
+        .ok_or("The release has no checksum for this download.")?;
     let _ = fs::remove_dir_all(work);
     fs::create_dir_all(work).map_err(|_| "Could not write next to the app.")?;
-    let file = work.join(&release.asset_name);
+    let file = work.join(name);
     let file_text = file.to_string_lossy().into_owned();
     curl(&[
         "--max-time",
@@ -213,21 +175,17 @@ pub fn install(release: &Release, work: &Path) -> Result<Launch, String> {
         "--output",
         &file_text,
         "--",
-        &release.asset_url,
+        &address(name),
     ])?;
-
-    let sums = curl(&["--max-time", "60", "--", &release.sums_url])?;
-    let expected = String::from_utf8_lossy(&sums)
-        .lines()
-        .find_map(|line| {
-            let (hash, name) = line.split_once(char::is_whitespace)?;
-            (name.trim().trim_start_matches('*') == release.asset_name).then(|| hash.to_lowercase())
-        })
-        .ok_or("The release has no checksum for this download.")?;
     let actual = sha256_hex(&file).map_err(|_| "Could not read the download.")?;
     if actual != expected {
         let _ = fs::remove_dir_all(work);
-        return Err("The download did not match its checksum, so it was not installed.".into());
+        // A release replaces the one before, which can happen between check and download.
+        return Err(
+            "The download is not complete, or the release was just replaced. Check for \
+             updates again."
+                .into(),
+        );
     }
     platform::install(&file, work)
 }
@@ -250,13 +208,22 @@ fn sha256_hex(path: &Path) -> io::Result<String> {
     Ok(hash.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-/// Starts the new version. The caller then quits, which frees the single-instance port.
+/// Starts the new build. The caller then quits, which frees the single-instance port.
 pub fn restart(launch: Launch) -> Result<(), String> {
-    let mut args: Vec<String> = std::env::args()
+    let mut args: Vec<OsString> = std::env::args_os()
         .skip(1)
         .filter(|arg| arg != AFTER_UPDATE)
+        .map(|arg| {
+            // A vault's path. macOS starts the new build in another folder, where a
+            // relative path would name another file.
+            if arg.to_string_lossy().starts_with("--") {
+                arg
+            } else {
+                crate::location::absolute(Path::new(&arg)).into_os_string()
+            }
+        })
         .collect();
-    args.push(AFTER_UPDATE.to_owned());
+    args.push(AFTER_UPDATE.into());
     let started = match launch {
         Launch::Program(path) => Command::new(path).args(&args).spawn(),
         Launch::Bundle(path) => Command::new("/usr/bin/open")
@@ -274,13 +241,24 @@ pub fn restart(launch: Launch) -> Result<(), String> {
 /// Removes what an earlier update left behind.
 pub fn clean_up(work: &Path) {
     let _ = fs::remove_dir_all(work);
-    if let Some(old) = old_copy() {
-        if old.is_dir() {
-            let _ = fs::remove_dir_all(old);
-        } else {
-            let _ = fs::remove_file(old);
+    let Some(old) = old_copy().filter(|old| old.exists()) else {
+        return;
+    };
+    // Windows keeps the file of a program until it has ended, which the old build may
+    // still be doing.
+    std::thread::spawn(move || {
+        for _ in 0..40 {
+            let removed = if old.is_dir() {
+                fs::remove_dir_all(&old)
+            } else {
+                fs::remove_file(&old)
+            };
+            if removed.is_ok() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(250));
         }
-    }
+    });
 }
 
 /// Opens a web page in the default browser.
@@ -316,7 +294,7 @@ fn old_copy() -> Option<PathBuf> {
     installed().map(|path| with_suffix(&path, ".old"))
 }
 
-/// Moves `new` into the app's place, keeping the running version as `.old`.
+/// Moves `new` into the app's place, keeping the running build as `.old`.
 fn swap(new: &Path) -> Result<PathBuf, String> {
     let current = installed().ok_or("Could not find the app to update.")?;
     let old = with_suffix(&current, ".old");
@@ -391,8 +369,8 @@ mod platform {
 //
 // The update banner and the updates row in Vault settings.
 
-/// Asks GitHub for a newer version. `quiet` reports only a newer version, for the check
-/// at startup.
+/// Asks GitHub for a newer build. `quiet` reports only a newer build, for the check at
+/// startup.
 pub(crate) fn check_for_update(quiet: bool) {
     let ui = window();
     if !enabled() {
@@ -406,25 +384,25 @@ pub(crate) fn check_for_update(quiet: bool) {
         let ui = window();
         match result {
             Ok(Some(release)) => {
-                ui.set_update_version(release.version.as_str().into());
-                ui.set_update_status(format!("Version {} is available.", release.version).into());
+                ui.set_update_available(true);
+                ui.set_update_status("There is a newer build.".into());
                 with(|app| app.release = Some(release));
             }
-            Ok(None) if !quiet => ui.set_update_status("You have the latest version.".into()),
+            Ok(None) if !quiet => ui.set_update_status("This is the newest build.".into()),
             Err(message) if !quiet => ui.set_update_status(message.into()),
             _ => {}
         }
     });
 }
 
-/// Downloads and installs the newer version, then restarts into it.
+/// Downloads and installs the newer build, then restarts into it.
 pub(crate) fn install_update() {
     let Some(release) = with(|app| app.release.clone()) else {
         return;
     };
     let ui = window();
     ui.set_updating(true);
-    ui.set_update_status(format!("Downloading version {}…", release.version).into());
+    ui.set_update_status("Downloading the new build…".into());
     background(
         move || install(&release, &update_dir()),
         |result| {
@@ -434,7 +412,7 @@ pub(crate) fn install_update() {
                 restart(launch)
             });
             match restarted {
-                // The new version waits for this one to exit before it takes over.
+                // The new build waits for this one to exit before it takes over.
                 Ok(()) => {
                     let _ = slint::quit_event_loop();
                 }
@@ -449,9 +427,7 @@ pub(crate) fn install_update() {
 }
 
 pub(crate) fn open_release_page() {
-    if let Some(release) = with(|app| app.release.clone()) {
-        open_page(&release.page);
-    }
+    open_page(&format!("{REPOSITORY}/releases/latest"));
 }
 
 #[cfg(test)]
@@ -459,30 +435,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_trusts_addresses_in_this_repository() {
-        let release = format!("{REPOSITORY}/releases/download/v1.2.0/SHA256SUMS.txt");
-        assert!(from_repository(&release));
-        assert!(from_repository(&format!(
-            "{REPOSITORY}/releases/tag/v1.2.0"
-        )));
-        assert!(from_repository(
-            &release.to_uppercase().replacen("HTTPS", "https", 1)
-        ));
-        assert!(
-            !from_repository(REPOSITORY),
-            "the repository itself has no file"
-        );
-        assert!(!from_repository(&format!(
-            "{REPOSITORY}-fork/releases/tag/v1"
-        )));
-        assert!(!from_repository(&format!("{REPOSITORY}/../../other/repo")));
-        assert!(!from_repository(&format!("{REPOSITORY}/releases/x y")));
-        assert!(!from_repository(
-            "https://github.com/someone/else/releases/tag/v1"
-        ));
-        assert!(!from_repository("http://github.com/a/b/releases/tag/v1"));
-        assert!(!from_repository("--output=/tmp/x"));
-        assert!(!from_repository(""));
+    fn reads_the_release() {
+        let sum = "AB".repeat(32);
+        let text = format!("build 12\n{sum}  app.exe\n{sum} *other.zip\n");
+        let release = Release::parse(&text, "app.exe").unwrap();
+        assert_eq!(release.build, 12);
+        assert_eq!(release.checksum, Some("ab".repeat(32)));
+        let other = Release::parse(&text, "other.zip").unwrap();
+        assert!(other.checksum.is_some());
+        assert_eq!(Release::parse(&text, "app").unwrap().checksum, None);
+        for bad in ["", "<html>Not found</html>", "build x\n"] {
+            assert_eq!(Release::parse(bad, "app.exe"), None, "{bad}");
+        }
     }
 
     #[test]
@@ -501,24 +465,5 @@ mod tests {
             .collect();
         assert_eq!(sha256_hex(&path).unwrap(), expected);
         fs::remove_file(path).unwrap();
-    }
-
-    #[test]
-    fn compares_versions() {
-        assert!(is_newer("1.0.1", "1.0.0"));
-        assert!(is_newer("1.10.0", "1.9.9"));
-        assert!(is_newer("2.0.0", "1.99.99"));
-        assert!(is_newer("1.1.0", "1.1.0-beta.2"));
-        assert!(!is_newer("1.1.0-beta.2", "1.1.0"));
-        assert!(!is_newer("1.0.0", "1.0.0"));
-        assert!(!is_newer("0.9.0", "1.0.0"));
-        assert!(is_newer("1.0", "0.9.0"));
-        assert!(is_newer("0.2", "0.1.0"));
-        assert!(is_newer("1", "0.9.9"));
-        assert!(!is_newer("0.1", "0.1.0"));
-        assert!(!is_newer("0.1.0", "0.1"));
-        assert!(!is_newer("1.2.3.4", "1.0.0"));
-        assert!(!is_newer("1..2", "1.0.0"));
-        assert!(!is_newer("garbage", "1.0.0"));
     }
 }

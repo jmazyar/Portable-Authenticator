@@ -19,7 +19,7 @@ slint::include_modules!();
 
 // The window's minimum size, from ui/app.slint.
 const MIN_WIDTH: u32 = 360;
-const MIN_HEIGHT: u32 = 480;
+const MIN_HEIGHT: u32 = 512;
 const SCALE: f32 = 2.0;
 
 struct Offscreen {
@@ -98,7 +98,6 @@ fn main() {
     let ui = AppWindow::new().unwrap();
     ui.global::<Theme>().set_mode(ThemeMode::Dark);
     ui.set_theme_choice(2);
-    ui.set_version("Version 1.0.0".into());
     ui.show().unwrap();
     // Every screen's name, to report names that match none of them.
     let known = std::cell::RefCell::new(Vec::<String>::new());
@@ -162,7 +161,7 @@ fn main() {
 
     ui.set_page(Page::Settings);
     // Tall enough for the whole page, so the README shows every option.
-    shot("settings", 1040, 1480);
+    shot("settings", 1040, 1640);
 
     ui.set_page(Page::Accounts);
     ui.set_account_editing(false);
@@ -237,7 +236,7 @@ fn main() {
     shot("narrow-recovery", min_width, 1000);
     ui.set_page(Page::Settings);
     ui.set_dialog(DialogKind::None);
-    shot("narrow-settings", min_width, 1850);
+    shot("narrow-settings", min_width, 2010);
     ui.set_page(Page::Accounts);
     ui.set_dialog(DialogKind::Secret);
     shot("min-secret", min_width, min_height);
@@ -250,13 +249,13 @@ fn main() {
     ui.set_dialog(DialogKind::Confirm);
     shot("min-confirm", min_width, min_height);
     ui.set_dialog(DialogKind::None);
-    ui.set_update_version("1.1.0".into());
+    ui.set_update_available(true);
     shot("min-accounts", min_width, min_height);
     ui.set_page(Page::Settings);
-    ui.set_update_status("Version 1.1.0 is available.".into());
+    ui.set_update_status("There is a newer build.".into());
     shot("min-settings", min_width, min_height);
     shot("settings-update", 1040, 720);
-    ui.set_update_version("".into());
+    ui.set_update_available(false);
     ui.set_update_status("".into());
     ui.set_page(Page::Accounts);
     ui.set_screen(Screen::Entry);

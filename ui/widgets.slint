@@ -29,30 +29,21 @@ component LogoPath inherits Path {
     viewbox-y: 14;
     viewbox-width: 228;
     viewbox-height: 228;
-    stroke-width: self.width * 17 / 228;
+    stroke-width: 0px;
 }
 
 component Logo inherits Rectangle {
     width: 40px;
     height: self.width;
-    border-radius: self.width * 56 / 228;
-    background: @linear-gradient(135deg, #8a9cf6 0%, #3f54b0 100%);
 
     LogoPath {
-        commands: "M128 54 A74 74 0 1 1 128 202 A74 74 0 1 1 128 54 Z";
-        stroke: #ffffff47;
+        commands: "M130 14.77 L128 14 L34 50 L34 122 C34 180 72 224 128 242 L130 241.3 L130 173.35 L111.2 173.35 A6.3 6.3 0 0 1 104.9 166 L112.6 129 A29.4 29.4 0 0 1 128 74.65 L130 74.72 Z";
+        fill: #8599fb;
     }
 
     LogoPath {
-        commands: "M128 54 A74 74 0 1 1 54 128";
-        stroke: white;
-        stroke-line-cap: round;
-    }
-
-    LogoPath {
-        commands: "M128 90 A24 24 0 0 1 140.6 134.4 L147 165 A5 5 0 0 1 142 171 L114 171 A5 5 0 0 1 109 165 L115.4 134.4 A24 24 0 0 1 128 90 Z";
-        fill: white;
-        stroke-width: 0px;
+        commands: "M128 14 L222 50 L222 122 C222 180 184 224 128 242 L128 173.35 L144.8 173.35 A6.3 6.3 0 0 0 151.1 166 L143.4 129 A29.4 29.4 0 0 0 128 74.65 Z";
+        fill: #4459c9;
     }
 }
 

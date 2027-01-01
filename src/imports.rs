@@ -25,18 +25,23 @@ pub fn read_qr_image(bytes: &[u8]) -> Result<String> {
 
 /// Finds and decodes a QR code anywhere in `image`.
 pub fn read_qr(image: image::DynamicImage) -> Result<String> {
-    // Large photos decode slowly and gain nothing; QR codes survive downscaling.
-    let image = if image.width().max(image.height()) > 1600 {
-        image.thumbnail(1600, 1600)
-    } else {
-        image
-    };
+    // Large photos decode slowly, and most codes survive downscaling. A small code on a
+    // large screen doesn't, so the full size is tried when nothing was found.
+    let small = (image.width().max(image.height()) > 1600).then(|| image.thumbnail(1600, 1600));
+    small
+        .as_ref()
+        .and_then(decode_qr)
+        .or_else(|| decode_qr(&image))
+        .ok_or_else(|| NOT_FOUND.into())
+}
+
+/// The text of the first readable QR code in `image`, at its own size.
+fn decode_qr(image: &image::DynamicImage) -> Option<String> {
     let mut prepared = rqrr::PreparedImage::prepare(image.to_luma8());
     prepared
         .detect_grids()
         .into_iter()
         .find_map(|grid| grid.decode().ok().map(|(_, text)| text))
-        .ok_or_else(|| NOT_FOUND.into())
 }
 
 /// The accounts an import found, and how many of its records could not be used.
@@ -509,6 +514,28 @@ mod tests {
         assert!(web_address("http://example.com/qr.png").is_some_and(|r| r.is_err()));
         assert!(web_address("JBSWY3DPEHPK3PXP").is_none());
         assert!(web_address("otpauth://totp/a?secret=JBSWY3DPEHPK3PXP").is_none());
+    }
+
+    #[test]
+    fn reads_a_small_qr_code_on_a_large_screen() {
+        const LINK: &str = "otpauth://totp/GitHub:alex?secret=JBSWY3DPEHPK3PXP";
+        // Each module is three pixels wide, and about one after downscaling.
+        const MODULE: u32 = 3;
+        let code = qrcode::QrCode::new(LINK).unwrap();
+        let width = code.width() as u32;
+        let mut screen = image::GrayImage::from_pixel(3840, 2160, image::Luma([255]));
+        for (i, color) in (0u32..).zip(code.to_colors()) {
+            if color == qrcode::Color::Dark {
+                let (x, y) = (i % width * MODULE + 2000, i / width * MODULE + 900);
+                for (dx, dy) in (0..MODULE).flat_map(|dy| (0..MODULE).map(move |dx| (dx, dy))) {
+                    screen.put_pixel(x + dx, y + dy, image::Luma([0]));
+                }
+            }
+        }
+        let screen = image::DynamicImage::ImageLuma8(screen);
+        assert_eq!(read_qr(screen).unwrap(), LINK);
+        let empty = image::DynamicImage::new_luma8(2000, 100);
+        assert!(read_qr(empty).is_err());
     }
 
     #[test]

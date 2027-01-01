@@ -26,6 +26,9 @@ impl From<&str> for Error {
 pub type Result<T, E = Error> = std::result::Result<T, E>;
 
 pub const MAX_COUNTER: u64 = i64::MAX as u64;
+/// The longest period a setup link can hold. The vault stores accounts as links, so one
+/// with a longer period could be saved but never read again.
+const MAX_PERIOD: u64 = i64::MAX as u64;
 const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 const INVALID_KEY: &str = "Enter a valid Base32 setup key.";
 const INVALID_LINK: &str = "One of the setup links is invalid.";
@@ -225,6 +228,28 @@ pub fn read_recovery_codes(text: &str) -> Vec<String> {
             && token.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
             && token.chars().any(|c| c.is_ascii_digit())
     }
+    /// A code's length and where its hyphens are, to compare the codes of one list.
+    fn shape(token: &str) -> Vec<bool> {
+        token.bytes().map(|b| b == b'-').collect()
+    }
+    // A random code can be all letters by chance. It counts when its whole line looks
+    // like the list's other codes, which a line of prose doesn't.
+    let separator = |c: char| c.is_whitespace() || c == ',' || c == ';';
+    let shapes: Vec<Vec<bool>> = text
+        .split(separator)
+        .filter(|token| is_code(token))
+        .map(shape)
+        .collect();
+    let all_codes = |line: &str| {
+        line.split(separator).filter(|t| !t.is_empty()).all(|t| {
+            let capitalized = t.starts_with(|c: char| c.is_ascii_uppercase())
+                && t.chars().skip(1).any(|c| c.is_ascii_lowercase());
+            is_code(t)
+                || (!capitalized
+                    && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+                    && shapes.contains(&shape(t)))
+        })
+    };
     let mut codes: Vec<String> = Vec::new();
     let mut push = |code: String| {
         if !codes.contains(&code) {
@@ -245,13 +270,18 @@ pub fn read_recovery_codes(text: &str) -> Vec<String> {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
+        // The mark this app writes after used codes when it saves them to a file.
+        let line = line.strip_suffix("(used)").unwrap_or(line).trim_end();
         let joined: String = line.split_whitespace().collect();
-        if line.contains(' ') && joined.len() <= 16 && is_code(&joined) {
+        // Two parts of eight or more are two codes, not one written in groups.
+        let grouped = line.split_whitespace().all(|part| part.len() < 8);
+        if line.contains(' ') && grouped && joined.len() <= 16 && is_code(&joined) {
             push(line.split_whitespace().collect::<Vec<_>>().join(" "));
             continue;
         }
-        for token in line.split(|c: char| c.is_whitespace() || c == ',' || c == ';') {
-            if is_code(token) {
+        let list = all_codes(line);
+        for token in line.split(separator).filter(|t| !t.is_empty()) {
+            if list || is_code(token) {
                 push(token.to_owned());
             }
         }
@@ -267,7 +297,8 @@ impl Account {
         }
         // A Steam account's codes are always five letters, whatever digits it gives.
         let digits_valid = spec.steam || (6..=9).contains(&spec.digits);
-        if !digits_valid || spec.period == 0 || spec.counter > MAX_COUNTER {
+        let period_valid = (1..=MAX_PERIOD).contains(&spec.period);
+        if !digits_valid || !period_valid || spec.counter > MAX_COUNTER {
             return Err("Check the digits, period and counter.".into());
         }
         if spec.steam && spec.kind != Kind::Totp {
@@ -764,6 +795,46 @@ mod tests {
             assert_eq!(restored.identity(), original.identity());
             assert_eq!(restored.counter, original.counter);
         }
+    }
+
+    #[test]
+    fn only_accepts_settings_that_can_be_read_back() {
+        let spec = |period, counter| Spec {
+            name: "alex".into(),
+            secret: "JBSWY3DP".into(),
+            period,
+            counter,
+            ..Spec::default()
+        };
+        let longest = Account::new(spec(MAX_PERIOD, MAX_COUNTER)).unwrap();
+        assert_eq!(
+            Account::from_uri(&longest.to_uri()).unwrap().period,
+            MAX_PERIOD
+        );
+        assert!(Account::new(spec(MAX_PERIOD + 1, 0)).is_err());
+        assert!(Account::new(spec(30, MAX_COUNTER + 1)).is_err());
+    }
+
+    #[test]
+    fn keeps_recovery_codes_without_digits() {
+        // About one in ten random codes of this kind has no digit.
+        let text = "Your recovery codes:\n9f3k2l8m\nqwhzkdpv\n2b7x4q1z  mnbvcxzl\n";
+        assert_eq!(
+            read_recovery_codes(text),
+            ["9f3k2l8m", "qwhzkdpv", "2b7x4q1z", "mnbvcxzl"]
+        );
+        assert_eq!(
+            read_recovery_codes("abcd-efgh\n1bcd-2fgh\n"),
+            ["abcd-efgh", "1bcd-2fgh"]
+        );
+        // So does a used one in a file the app saved.
+        assert_eq!(
+            read_recovery_codes("# GitHub\n\nqwhzkdpv  (used)\n9f3k2l8m\n"),
+            ["qwhzkdpv", "9f3k2l8m"]
+        );
+        // Words are not codes, even when they are as long as one.
+        let prose = "Recovery\nbackup codes\nKeep these somewhere safe\n9f3k2l8m\n";
+        assert_eq!(read_recovery_codes(prose), ["9f3k2l8m"]);
     }
 
     #[test]

@@ -1,0 +1,201 @@
+// The end of Vault settings: what the app is built with, and its links.
+
+import { Theme } from "theme.slint";
+
+// "built with" and a name, in two colors. Opens the page of what it names.
+component Badge inherits Rectangle {
+    in property <string> name;
+    in property <color> tint;
+    callback clicked();
+    height: 26px;
+    border-radius: 5px;
+    background: root.tint;
+    opacity: touch.has-hover ? 0.85 : 1;
+    accessible-role: button;
+    accessible-label: "Built with " + root.name;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        Rectangle {
+            background: #555555;
+            border-top-left-radius: 5px;
+            border-bottom-left-radius: 5px;
+            HorizontalLayout {
+                padding-left: 8px;
+                padding-right: 8px;
+                Text {
+                    text: "built with";
+                    font-size: 12px;
+                    color: white;
+                    vertical-alignment: center;
+                }
+            }
+        }
+
+        HorizontalLayout {
+            padding-left: 8px;
+            padding-right: 8px;
+            Text {
+                text: root.name;
+                font-size: 12px;
+                font-weight: 600;
+                color: white;
+                vertical-alignment: center;
+            }
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+component LinkButton inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+    height: 34px;
+    border-radius: 8px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: touch.has-hover ? Theme.selected : Theme.panel;
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-action-default => {
+        root.clicked();
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export component About inherits VerticalLayout {
+    // Opens a web page in the browser.
+    callback open-page(string);
+    spacing: 8px;
+    Text {
+        text: "Portable Authenticator";
+        font-size: 15px;
+        font-weight: 700;
+        color: Theme.text;
+        horizontal-alignment: center;
+    }
+
+    Text {
+        text: "Two-factor codes, encrypted and offline, in one portable app.";
+        font-size: 13px;
+        color: Theme.muted;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+
+    // Two rows, so the badges also fit in the narrowest window.
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Badge {
+            name: "Rust";
+            tint: #ce422b;
+            clicked => {
+                root.open-page("https://www.rust-lang.org/");
+            }
+        }
+
+        Badge {
+            name: "Slint";
+            tint: #2379f4;
+            clicked => {
+                root.open-page("https://slint.dev/");
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        Badge {
+            name: "RustCrypto";
+            tint: #2e7d6b;
+            clicked => {
+                root.open-page("https://github.com/RustCrypto");
+            }
+        }
+
+        Badge {
+            name: "Simple Icons";
+            tint: #7a4bb5;
+            clicked => {
+                root.open-page("https://simpleicons.org/");
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 5px;
+        Text {
+            text: "Built with";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+
+        // Drawn, as not every system has a font with a red heart.
+        Path {
+            y: (parent.height - self.height) / 2;
+            width: 13px;
+            height: 12px;
+            viewbox-width: 24;
+            viewbox-height: 22;
+            commands: "M12 21 C5 15.5 1 11.8 1 7.2 C1 3.7 3.7 1 7 1 C9 1 10.9 2 12 3.6 C13.1 2 15 1 17 1 C20.3 1 23 3.7 23 7.2 C23 11.8 19 15.5 12 21 Z";
+            fill: #e24a5a;
+        }
+
+        Text {
+            text: "by Javad Mazyar";
+            font-size: 13px;
+            color: Theme.muted;
+        }
+    }
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        LinkButton {
+            text: "Source code";
+            clicked => {
+                root.open-page("https://github.com/jmazyar/portable-authenticator");
+            }
+        }
+
+        LinkButton {
+            text: "Sponsor";
+            clicked => {
+                root.open-page("https://github.com/sponsors/jmazyar");
+            }
+        }
+
+        LinkButton {
+            text: "PayPal";
+            clicked => {
+                root.open-page("https://paypal.me/JMazyar");
+            }
+        }
+    }
+}

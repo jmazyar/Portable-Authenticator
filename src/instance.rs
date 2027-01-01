@@ -20,8 +20,8 @@ pub enum Start {
     AlreadyRunning,
 }
 
-/// `after_update` waits up to ten seconds for the version being replaced to exit, then
-/// starts anyway: the new version must never hand over to the old one.
+/// `after_update` waits up to ten seconds for the build being replaced to exit, then
+/// starts anyway: the new build must never hand over to the old one.
 pub fn start(after_update: bool) -> Start {
     let address = SocketAddr::from((Ipv4Addr::LOCALHOST, port()));
     let mut bound = TcpListener::bind(address);

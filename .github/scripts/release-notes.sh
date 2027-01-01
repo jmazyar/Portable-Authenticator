@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# Writes the release page text for a tag: an introduction and a downloads table.
-# Usage: release-notes.sh <tag> <repository> <dist-folder>
+# Writes the text of the release page: an introduction and a downloads table.
+# Usage: release-notes.sh <repository> <dist-folder>
 set -euo pipefail
 
-tag=$1
-repository=$2
-dist=$3
-base="https://github.com/$repository/releases/download/$tag"
+repository=$1
+dist=$2
+base="https://github.com/$repository/releases/latest/download"
 
 size() {
   awk -v bytes="$(wc -c < "$1")" 'BEGIN { printf "%.1f MB", bytes / 1048576 }'

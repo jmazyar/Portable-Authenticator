@@ -77,7 +77,7 @@ struct App {
     /// Accounts whose code was clicked, with the time until which it stays on screen.
     revealed: HashMap<String, u64>,
     auto_copy: bool,
-    /// A newer release found on GitHub.
+    /// A newer build found on GitHub.
     release: Option<update::Release>,
     clipboard_timer: Timer,
     notice_timer: Timer,
@@ -163,7 +163,10 @@ fn close_dialog() {
     ui.set_dialog(DialogKind::None);
     ui.set_dialog_busy(false);
     ui.set_dialog_error(SharedString::new());
-    // Don't keep a shown setup key around.
+    // Don't keep a typed or shown setup key, or recovery codes, around.
+    ui.set_account_key(SharedString::new());
+    ui.set_recovery_input(SharedString::new());
+    ui.set_recovery_codes(ModelRc::default());
     ui.set_secret_key(SharedString::new());
     ui.set_secret_link(SharedString::new());
     ui.set_secret_qr(slint::Image::default());
@@ -266,8 +269,20 @@ fn raise_window() {
     use slint::winit_030::WinitWindowAccessor;
     let ui = window();
     ui.window().set_minimized(false);
-    ui.window()
-        .with_winit_window(|window| window.focus_window());
+    ui.window().with_winit_window(|window| {
+        // Also when Slint didn't notice that the window was minimized.
+        window.set_minimized(false);
+        window.focus_window();
+    });
+}
+
+/// Minimizes the window from its title bar. Not with Slint's own property: Wayland doesn't
+/// tell when the window is back, so Slint would ignore the button from then on.
+fn minimize_window() {
+    use slint::winit_030::WinitWindowAccessor;
+    window()
+        .window()
+        .with_winit_window(|window| window.set_minimized(true));
 }
 
 fn submit_password(password: String, confirm: String) {
@@ -318,7 +333,7 @@ fn submit_password(password: String, confirm: String) {
                             vault.unlocked(key);
                             Some(Ok(()))
                         } else {
-                            Some(vault.store(&accounts, key))
+                            Some(vault.create(key))
                         }
                     });
                     match stored {
@@ -326,6 +341,7 @@ fn submit_password(password: String, confirm: String) {
                             ui.set_vault_exists(true);
                             enter(accounts);
                         }
+                        _ if !exists && vault_appeared() => {}
                         _ => ui.set_entry_error(VaultError::Io.message(false).into()),
                     }
                 }
@@ -335,14 +351,27 @@ fn submit_password(password: String, confirm: String) {
     );
 }
 
+/// Shows the lock screen of a vault file that was put in the folder while the app offered
+/// to create one, such as by a sync program. Returns false when there is none.
+fn vault_appeared() -> bool {
+    if !with(|app| app.vault.as_ref().is_some_and(Vault::exists)) {
+        return false;
+    }
+    window().set_vault_exists(true);
+    notice("A vault was added to this folder in the meantime. Open it, or choose another folder.");
+    open_without_password();
+    true
+}
+
 fn create_without_password() {
-    let stored = with(|app| app.vault.as_mut().map(|v| v.store(&[], Key::new(""))));
+    let stored = with(|app| app.vault.as_mut().map(|v| v.create(Key::new(""))));
     close_dialog();
     match stored {
         Some(Ok(())) => {
             window().set_vault_exists(true);
             enter(Vec::new());
         }
+        _ if vault_appeared() => {}
         _ => notice(VaultError::Io.message(false)),
     }
 }
@@ -404,22 +433,50 @@ fn auto_lock() {
     }
 }
 
+/// Prepares the window for the app's own title bar, where hiding the system's with
+/// `no-frame` is not all there is to do.
+fn window_frame() -> Result<(), slint::PlatformError> {
+    #[cfg(target_os = "macos")]
+    {
+        use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
+        // Keeps the system's round buttons, over the app's bar.
+        slint::BackendSelector::new()
+            .with_winit_window_attributes_hook(|window| {
+                window
+                    .with_titlebar_transparent(true)
+                    .with_title_hidden(true)
+                    .with_fullsize_content_view(true)
+            })
+            .select()?;
+    }
+    #[cfg(windows)]
+    {
+        use slint::winit_030::winit::platform::windows::{
+            CornerPreference, WindowAttributesExtWindows,
+        };
+        // Windows 11 rounds the corners of windows with its own title bar only, unless asked.
+        slint::BackendSelector::new()
+            .with_winit_window_attributes_hook(|window| {
+                window.with_corner_preference(CornerPreference::Round)
+            })
+            .select()?;
+    }
+    Ok(())
+}
+
 fn main() -> Result<(), slint::PlatformError> {
     // Only one copy runs: a second one brings the first to the front and exits.
-    let after_update = std::env::args().any(|arg| arg == update::AFTER_UPDATE);
+    let after_update = std::env::args_os().any(|arg| arg == update::AFTER_UPDATE);
     let listener = match instance::start(after_update) {
         instance::Start::AlreadyRunning => return Ok(()),
         instance::Start::First(listener) => listener,
     };
     update::clean_up(&update_dir());
+    window_frame()?;
     let ui = AppWindow::new()?;
-    ui.set_version(match env!("CARGO_PKG_VERSION") {
-        "0.0.0" => "Development build".into(),
-        version => format!("Version {version}").into(),
-    });
     let settings = Settings::load();
     settings.apply(&ui);
-    if settings.start_minimized || std::env::args().any(|arg| arg == "--minimized") {
+    if settings.start_minimized || std::env::args_os().any(|arg| arg == "--minimized") {
         // Minimizing a window that isn't shown yet is ignored, so wait until it is.
         let ui = ui.as_weak();
         let _ = slint::invoke_from_event_loop(move || {
@@ -506,7 +563,9 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_icon_chosen(|choice| icons::chosen(&choice));
     ui.on_install_update(install_update);
     ui.on_open_release_page(open_release_page);
-    ui.on_dismiss_update(|| window().set_update_version(SharedString::new()));
+    ui.on_dismiss_update(|| window().set_update_available(false));
+    ui.on_open_page(|page| update::open_page(&page));
+    ui.on_minimize_window(minimize_window);
     ui.on_copy_secret_key(|| {
         let key: String = window().get_secret_key().split_whitespace().collect();
         notice(if copy_to_clipboard(key) {
@@ -610,7 +669,7 @@ fn main() -> Result<(), slint::PlatformError> {
 
     open_vault(&start_path());
     if after_update {
-        notice(&format!("Updated to version {}", env!("CARGO_PKG_VERSION")));
+        notice("The app was updated");
     }
     if settings.check_for_updates && update::enabled() {
         Timer::single_shot(Duration::from_secs(3), || check_for_update(true));

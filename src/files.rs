@@ -178,12 +178,9 @@ pub fn save_backup() {
     if vault::is_vault_file(&vault_path, &path) {
         return notice("Choose a different file for the export.");
     }
-    // A copy takes the vault's permissions, or keeps those of a file it replaces.
-    match fs::copy(&vault_path, &path) {
-        Ok(_) => {
-            make_private(&path);
-            notice("Encrypted backup saved")
-        }
+    // An earlier backup of that name stays until the new one is complete.
+    match fs::read(&vault_path).and_then(|data| write_atomic(&path, &data)) {
+        Ok(()) => notice("Encrypted backup saved"),
         Err(_) => notice("Could not save the export."),
     }
 }

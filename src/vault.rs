@@ -219,6 +219,15 @@ impl Vault {
         self.key = None;
     }
 
+    /// Creates the vault file without accounts. Fails when there is a file already, so a
+    /// vault that was copied or synced here in the meantime is never overwritten.
+    pub fn create(&mut self, key: Key) -> io::Result<()> {
+        if self.path.try_exists()? {
+            return Err(io::ErrorKind::AlreadyExists.into());
+        }
+        self.store(&[], key)
+    }
+
     /// Writes `accounts` with `key` and keeps the key for later saves.
     pub fn store(&mut self, accounts: &[Account], key: Key) -> io::Result<()> {
         write(&self.path, accounts, &key)?;
@@ -370,7 +379,11 @@ mod tests {
                 used: true,
             },
         ];
-        vault.store(&[], Key::new("old password")).unwrap();
+        vault.create(Key::new("old password")).unwrap();
+        assert!(
+            vault.create(Key::new("")).is_err(),
+            "a vault that is there is never replaced by an empty one"
+        );
         vault.save(std::slice::from_ref(&account)).unwrap();
         let data = vault.read().unwrap();
         assert!(!data.contains(&account.secret));

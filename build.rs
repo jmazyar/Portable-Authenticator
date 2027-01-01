@@ -17,6 +17,8 @@ fn main() {
             .set("FileDescription", "Portable Authenticator")
             .set("OriginalFilename", "portable-authenticator.exe")
             .set("LegalCopyright", "Portable Authenticator contributors");
+        // The app has no version. Without these, the file's details would show 0.0.0.
+        resource.set("FileVersion", "").set("ProductVersion", "");
         if let Err(error) = resource.compile() {
             // Cross-compiling without a resource compiler still produces a working app.
             if cfg!(windows) {
