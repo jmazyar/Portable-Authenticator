@@ -13,9 +13,8 @@ There is only one release, with the tag `latest`. Each run replaces it, so there
    | Field | What it does |
    | --- | --- |
    | Use workflow from | The branch to build, usually `main`. |
-   | Windows, Linux, macOS | The platforms to build. Leave all of them ticked for a release: a platform that isn't built has no download until the next one. With none ticked, the run only does the checks. |
+   | Windows, Linux, macOS | The platforms to build and release. Leave all of them ticked for a release: a platform that isn't built has no download until the next one. With none ticked, only the checks and tests run, and nothing is released. |
    | Update the README screenshots | Renders the images the README shows, and commits them to `assets/screenshots/` on the branch once the checks pass, in the name of whoever started the run. Pull afterwards. |
-   | Other screens | Screens to render for a look, such as `cards-small min-settings`, attached to the run as `screens` and not committed. The names are the `shot(...)` calls in [render.rs](screenshots/render.rs). |
 
 4. Click **Run workflow**.
 

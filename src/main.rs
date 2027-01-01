@@ -77,8 +77,6 @@ struct App {
     /// Accounts whose code was clicked, with the time until which it stays on screen.
     revealed: HashMap<String, u64>,
     auto_copy: bool,
-    /// A newer build found on GitHub.
-    release: Option<update::Release>,
     clipboard_timer: Timer,
     notice_timer: Timer,
     pending: Option<Pending>,
@@ -276,7 +274,7 @@ fn raise_window() {
     });
 }
 
-/// Minimizes the window from its title bar. Not with Slint's own property: Wayland doesn't
+/// Minimizes the window. Not with Slint's own property: Wayland doesn't
 /// tell when the window is back, so Slint would ignore the button from then on.
 fn minimize_window() {
     use slint::winit_030::WinitWindowAccessor;
@@ -478,13 +476,8 @@ fn main() -> Result<(), slint::PlatformError> {
     settings.apply(&ui);
     if settings.start_minimized || std::env::args_os().any(|arg| arg == "--minimized") {
         // Minimizing a window that isn't shown yet is ignored, so wait until it is.
-        let ui = ui.as_weak();
-        let _ = slint::invoke_from_event_loop(move || {
-            Timer::single_shot(Duration::from_millis(300), move || {
-                if let Some(ui) = ui.upgrade() {
-                    ui.window().set_minimized(true);
-                }
-            });
+        let _ = slint::invoke_from_event_loop(|| {
+            Timer::single_shot(Duration::from_millis(300), minimize_window);
         });
     }
     let rows = Rc::new(VecModel::default());
@@ -501,7 +494,6 @@ fn main() -> Result<(), slint::PlatformError> {
             copied: None,
             counter_codes: HashMap::new(),
             revealed: HashMap::new(),
-            release: None,
             auto_copy: settings.copy_automatically,
             clipboard_timer: Timer::default(),
             notice_timer: Timer::default(),

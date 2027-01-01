@@ -14,7 +14,7 @@ use std::time::Duration;
 use sha2::{Digest, Sha256};
 
 use crate::location::{save_window_size, update_dir};
-use crate::{background, notice, window, with};
+use crate::{background, notice, window};
 
 const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
 /// Passed to the new build after an update, so it waits for this one to exit.
@@ -22,7 +22,7 @@ pub const AFTER_UPDATE: &str = "--after-update";
 
 /// The newest release. There is only one at a time, and it has no version: its
 /// `build.txt` holds the number of its build, which grows with every release.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Debug, PartialEq)]
 pub struct Release {
     build: u64,
     /// The SHA-256 of the download for this computer, if the release has one.
@@ -123,7 +123,8 @@ pub(crate) fn curl_with(args: &[&str], unavailable: &str, failed: &str) -> Resul
     // `-q` must come first: it makes curl ignore any `.curlrc` settings file.
     let output = command(curl)
         .args(["-q", "--proto", "=https", "--proto-redir", "=https"])
-        .args(["--fail", "--silent", "--show-error", "--location"])
+        // Without `--globoff`, curl reads brackets in an address as a list of addresses.
+        .args(["--fail", "--silent", "--show-error", "--location", "--globoff"])
         .args(["--user-agent", "portable-authenticator"])
         .args(args)
         .output()
@@ -180,12 +181,8 @@ pub fn install(release: &Release, work: &Path) -> Result<Launch, String> {
     let actual = sha256_hex(&file).map_err(|_| "Could not read the download.")?;
     if actual != expected {
         let _ = fs::remove_dir_all(work);
-        // A release replaces the one before, which can happen between check and download.
-        return Err(
-            "The download is not complete, or the release was just replaced. Check for \
-             updates again."
-                .into(),
-        );
+        // The release may have been replaced between the check and the download.
+        return Err("The download is not complete. Try again.".into());
     }
     platform::install(&file, work)
 }
@@ -383,10 +380,9 @@ pub(crate) fn check_for_update(quiet: bool) {
     background(check, move |result| {
         let ui = window();
         match result {
-            Ok(Some(release)) => {
+            Ok(Some(_)) => {
                 ui.set_update_available(true);
                 ui.set_update_status("There is a newer build.".into());
-                with(|app| app.release = Some(release));
             }
             Ok(None) if !quiet => ui.set_update_status("This is the newest build.".into()),
             Err(message) if !quiet => ui.set_update_status(message.into()),
@@ -395,16 +391,18 @@ pub(crate) fn check_for_update(quiet: bool) {
     });
 }
 
-/// Downloads and installs the newer build, then restarts into it.
+/// Downloads and installs the newest build, then restarts into it.
 pub(crate) fn install_update() {
-    let Some(release) = with(|app| app.release.clone()) else {
-        return;
-    };
     let ui = window();
     ui.set_updating(true);
     ui.set_update_status("Downloading the new build…".into());
     background(
-        move || install(&release, &update_dir()),
+        // Asks again which build is the newest: a release replaces the one before, whose
+        // checksum would never match the new download.
+        || match check()? {
+            Some(release) => install(&release, &update_dir()),
+            None => Err("This is the newest build.".into()),
+        },
         |result| {
             let ui = window();
             let restarted = result.and_then(|launch| {

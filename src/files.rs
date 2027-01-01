@@ -203,8 +203,12 @@ pub fn export_links() {
         }
         (text, skipped)
     });
-    if text.is_empty() && !skipped.is_empty() {
-        return notice("Every account has its own password, so there is nothing to export.");
+    if text.is_empty() {
+        return notice(if skipped.is_empty() {
+            "There are no accounts to export."
+        } else {
+            "Every account has its own password, so there is nothing to export."
+        });
     }
     let Some(path) = save_location("Export setup links", "authenticator-accounts.txt") else {
         return;

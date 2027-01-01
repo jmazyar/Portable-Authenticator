@@ -8,25 +8,21 @@ on:
   workflow_dispatch:
     inputs:
       windows:
-        description: Windows (x64 and ARM64)
+        description: Build and release for Windows (x64 and ARM64). If no system is ticked, only the checks and tests run and nothing is released.
         type: boolean
         default: true
       linux:
-        description: Linux (x64 and ARM64)
+        description: Build and release for Linux (x64 and ARM64)
         type: boolean
         default: true
       macos:
-        description: macOS (Apple silicon and Intel). A Mac is not always free, and the release waits for it.
+        description: Build and release for macOS (Apple silicon and Intel). A Mac is not always free, and the release waits for it.
         type: boolean
         default: true
       screenshots:
         description: Update the README screenshots. Committed only if every check passes.
         type: boolean
         default: false
-      shots:
-        description: Other screens to render for a look, separated by spaces, such as "cards-small min-settings". Attached to the run, not committed.
-        type: string
-        default: ''
 
 permissions:
   contents: read
@@ -73,7 +69,7 @@ jobs:
             echo "matrix=$matrix"
           } >> "$GITHUB_OUTPUT"
           {
-            if [[ -n "$names" ]]; then echo "### Release: $names"; else echo "### Checks only"; fi
+            if [[ -n "$names" ]]; then echo "### Release: $names"; else echo "### Checks and tests only, no release"; fi
             echo "Commit \`${GITHUB_SHA::7}\` on \`$GITHUB_REF_NAME\`."
           } >> "$GITHUB_STEP_SUMMARY"
 
@@ -117,10 +113,10 @@ jobs:
             src
             assets/screenshots/render.rs
 
-  # The README screenshots, and any other screens asked for, each attached to the run.
+  # The README screenshots, attached to the run.
   screenshots:
     needs: plan
-    if: inputs.screenshots || inputs.shots != ''
+    if: inputs.screenshots
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -137,32 +133,16 @@ jobs:
             '<fontconfig><alias><family>sans-serif</family><prefer><family>Inter</family></prefer></alias></fontconfig>' \
             | sudo tee /etc/fonts/local.conf >/dev/null
       - name: Render the README screenshots
-        if: inputs.screenshots
         # A development build: its dependencies are optimized (see Cargo.toml), and it
         # compiles much faster than the size-optimized release profile.
         run: |
           mkdir -p readme
           # shellcheck disable=SC2086 # the names are split on spaces on purpose
           cargo run --locked --example screenshots -- readme $README_SHOTS
-      - name: Render other screens
-        if: inputs.shots != ''
-        env:
-          SHOTS: ${{ inputs.shots }}
-        run: |
-          mkdir -p screens
-          # shellcheck disable=SC2086 # the names are split on spaces on purpose
-          cargo run --locked --example screenshots -- screens $SHOTS
       - uses: actions/upload-artifact@v6
-        if: inputs.screenshots
         with:
           name: readme-screenshots
           path: readme/*.png
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v6
-        if: inputs.shots != ''
-        with:
-          name: screens
-          path: screens/*.png
           if-no-files-found: error
 
   # Commits the README screenshots to the branch once the checks passed. The only job
