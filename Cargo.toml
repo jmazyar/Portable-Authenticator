@@ -17,7 +17,7 @@ slint = { version = "1.19", default-features = false, features = [
     "software-renderer-path",
     "accessibility",
     "raw-window-handle-06",
-    "unstable-winit-030", # to bring the window to the front, and for its frame
+    "unstable-winit-030", # to minimize the window and bring it to the front
 ] }
 aes-gcm = "0.11"
 pbkdf2 = { version = "0.13", default-features = false, features = ["hmac"] }

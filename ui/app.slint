@@ -3,7 +3,6 @@ import { Activator, Brand, Checkbox, Divider, Field, FilledButton, Icon, IconBut
 import { AccountCard, AccountRow } from "account-card.slint";
 import { BottomNavItem, Heading, NavItem } from "navigation.slint";
 import { IconOption, ServiceGlyph, ServiceIcon } from "service-icons.slint";
-import { Frame, TitleBar, WindowEdge } from "title-bar.slint";
 import { About } from "about.slint";
 
 // Used by the Rust code.
@@ -31,12 +30,9 @@ export component AppWindow inherits Window {
     title: "Portable Authenticator";
     icon: @image-url("../assets/app_icon.png");
     preferred-width: 1040px;
-    preferred-height: 752px;
+    preferred-height: 720px;
     min-width: 360px;
-    min-height: 512px;
-    // The app draws its own title bar, except for the buttons of macOS. See title-bar.slint.
-    no-frame: Frame.own;
-    resize-border-width: Frame.own && !root.maximized && !root.full-screen ? Frame.edge : 0px;
+    min-height: 480px;
     background: Theme.background;
     default-font-size: 14px;
     always-on-top: root.keep-on-top;
@@ -135,7 +131,6 @@ export component AppWindow inherits Window {
     callback open-release-page();
     callback dismiss-update();
     callback open-page(string);
-    callback minimize-window();
 
     in-out property <bool> start-minimized;
     callback start-minimized-changed(bool);
@@ -236,8 +231,6 @@ export component AppWindow inherits Window {
     }
 
     if root.screen != Screen.workspace: Flickable {
-        y: Frame.bar-height;
-        height: root.height - self.y;
         content-height: max(self.height, entry.preferred-height);
         entry := VerticalLayout {
             alignment: center;
@@ -375,7 +368,7 @@ export component AppWindow inherits Window {
 
     if root.screen != Screen.workspace: IconButton {
         x: root.width - self.width - 16px;
-        y: Frame.bar-height + 16px;
+        y: 16px;
         icon: Theme.dark ? Icons.sun : Icons.moon;
         label: Theme.dark ? "Use the light theme" : "Use the dark theme";
         clicked => {
@@ -386,8 +379,6 @@ export component AppWindow inherits Window {
     // Keyboard shortcuts: Ctrl+F search, Ctrl+N add an account, Ctrl+L lock,
     // Ctrl+1, 2 and 3 small, medium and large cards.
     if root.screen == Screen.workspace: FocusScope {
-        y: Frame.bar-height;
-        height: root.height - self.y;
         private property <DialogKind> open-dialog: root.dialog;
         init => {
             self.focus();
@@ -1181,8 +1172,6 @@ export component AppWindow inherits Window {
     // reach the page behind. A field that focuses itself in the dialog still wins, as
     // the dialog's content is created after this.
     if root.dialog != DialogKind.none: FocusScope {
-        y: Frame.bar-height;
-        height: root.height - self.y;
         init => {
             self.focus();
         }
@@ -1203,7 +1192,7 @@ export component AppWindow inherits Window {
             content-height: max(self.height, dialog-box.height + 32px);
             dialog-box := Surface {
                 x: (parent.width - self.width) / 2;
-                y: max(16px, (root.height - Frame.bar-height - self.height) / 2);
+                y: max(16px, (root.height - self.height) / 2);
                 width: min(root.dialog == DialogKind.account || root.dialog == DialogKind.recovery || root.dialog == DialogKind.icon ? 470px : 430px, root.width - 32px);
                 height: dialog-layout.preferred-height;
                 background: Theme.raised;
@@ -1950,24 +1939,4 @@ export component AppWindow inherits Window {
             }
         }
     }
-
-    // Stays usable while a dialog is open.
-    TitleBar {
-        x: 0;
-        y: 0;
-        width: root.width;
-        title: root.title;
-        maximized: root.maximized;
-        minimize => {
-            root.minimize-window();
-        }
-        toggle-maximized => {
-            root.maximized = !root.maximized;
-        }
-        close => {
-            root.close();
-        }
-    }
-
-    if Frame.own && !root.maximized && !root.full-screen: WindowEdge { }
 }

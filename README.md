@@ -66,7 +66,7 @@
 - Search, favorites, renaming, and drag-and-drop reordering.
 - Encrypted backups, plain-text export of setup links, and import of both.
 - Optional password: create a vault without one, and add or remove a password later. A protected vault can lock itself after 1, 5, or 15 minutes without use.
-- Light and dark themes that follow your system, or a fixed choice, in a window with a slim title bar of its own.
+- Light and dark themes that follow your system, or a fixed choice.
 - Options to keep the window on top of other windows and to start minimized.
 - Updates from GitHub with one click, checked against their published checksums.
 - Copied codes are kept out of clipboard history and cloud clipboard sync, and cleared after 30 seconds.
@@ -112,7 +112,6 @@ Put the file in a folder you can write to, then open it. The files are unsigned:
 - **Vault settings → Appearance** chooses the system, light, or dark theme, and small, medium, or large cards. The lock screen has a button that switches between light and dark. **Keep window on top** shows the app above other windows while you copy codes. These settings, and the window's size, are remembered for the next start.
 - **Start minimized** opens the app in the taskbar. The `--minimized` argument does the same for one start, for example in a startup shortcut.
 - **Check for updates**, on by default, asks GitHub for a newer build a few seconds after the app starts. When there is one, a banner offers **Update**. The app downloads the file for your computer, checks it against the release's SHA-256 checksums, replaces itself, and restarts. **Vault settings** also has **Check now**. Apart from downloading a QR image from an address you enter, this is the only time the app itself uses the network; it runs the system `curl`, included in Windows 10 and later, macOS, and most Linux desktops. Development builds don't check.
-- The window has its own title bar. Drag it to move the window, and double-click it to maximize. On Windows and Linux, drag the window's edges to resize it. macOS keeps its round buttons.
 - **Vault settings** also saves encrypted backups, imports them, exports setup links, and sets, changes, or removes the vault password.
 - **Lock after inactivity** in **Vault settings**, off by default, locks a vault that has a password once the app has had no keyboard or mouse input for 1, 5, or 15 minutes, and after the computer has slept for that long or more than two minutes. It waits for work in progress, such as an unlock or import, to finish. **Lock vault** and **Ctrl+L** lock it at any time.
 
@@ -163,5 +162,5 @@ Windows, Linux, and macOS executables are built by the Build/Release workflow on
 | Folder | Contents |
 | --- | --- |
 | [src/](src/) | The app in Rust. `main.rs` holds the app state, opening and locking the vault, and the window's callbacks. The parts: `accounts.rs` (cards and their menu), `reorder.rs` (drag and drop), `dialogs.rs`, `clipboard.rs`, `icons.rs` and `graphics.rs` (icons and QR codes), `vault.rs` and `protect.rs` (encryption), `otp.rs` (codes), `imports.rs` and `dedupe.rs` (adding accounts without duplicates), `files.rs`, `recovery.rs`, `capture.rs` (screen scan), `update.rs`, `instance.rs` (one copy at a time), and `location.rs` (the data folder and settings). |
-| [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `title-bar.slint` (the window's own title bar), `about.slint`, `widgets.slint` and `theme.slint`. |
+| [ui/](ui/) | The Slint interface: `app.slint` (the window, its pages and dialogs), `account-card.slint`, `navigation.slint`, `service-icons.slint`, `about.slint`, `widgets.slint` and `theme.slint`. |
 | [assets/](assets/) | The app icon, the Windows manifest, the [service icons](assets/icons/README.md), the README images with the [program that renders the screenshots](assets/screenshots/render.rs), [sample vaults](assets/tests/) for the tests, and [how to make a release](assets/releases.md). |

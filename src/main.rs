@@ -274,8 +274,8 @@ fn raise_window() {
     });
 }
 
-/// Minimizes the window. Not with Slint's own property: Wayland doesn't
-/// tell when the window is back, so Slint would ignore the button from then on.
+/// Minimizes the window. Not with Slint's own property: Wayland doesn't tell when the
+/// window is back, so Slint would take it for minimized from then on.
 fn minimize_window() {
     use slint::winit_030::WinitWindowAccessor;
     window()
@@ -431,37 +431,6 @@ fn auto_lock() {
     }
 }
 
-/// Prepares the window for the app's own title bar, where hiding the system's with
-/// `no-frame` is not all there is to do.
-fn window_frame() -> Result<(), slint::PlatformError> {
-    #[cfg(target_os = "macos")]
-    {
-        use slint::winit_030::winit::platform::macos::WindowAttributesExtMacOS;
-        // Keeps the system's round buttons, over the app's bar.
-        slint::BackendSelector::new()
-            .with_winit_window_attributes_hook(|window| {
-                window
-                    .with_titlebar_transparent(true)
-                    .with_title_hidden(true)
-                    .with_fullsize_content_view(true)
-            })
-            .select()?;
-    }
-    #[cfg(windows)]
-    {
-        use slint::winit_030::winit::platform::windows::{
-            CornerPreference, WindowAttributesExtWindows,
-        };
-        // Windows 11 rounds the corners of windows with its own title bar only, unless asked.
-        slint::BackendSelector::new()
-            .with_winit_window_attributes_hook(|window| {
-                window.with_corner_preference(CornerPreference::Round)
-            })
-            .select()?;
-    }
-    Ok(())
-}
-
 fn main() -> Result<(), slint::PlatformError> {
     // Only one copy runs: a second one brings the first to the front and exits.
     let after_update = std::env::args_os().any(|arg| arg == update::AFTER_UPDATE);
@@ -470,7 +439,6 @@ fn main() -> Result<(), slint::PlatformError> {
         instance::Start::First(listener) => listener,
     };
     update::clean_up(&update_dir());
-    window_frame()?;
     let ui = AppWindow::new()?;
     let settings = Settings::load();
     settings.apply(&ui);
@@ -557,7 +525,6 @@ fn main() -> Result<(), slint::PlatformError> {
     ui.on_open_release_page(open_release_page);
     ui.on_dismiss_update(|| window().set_update_available(false));
     ui.on_open_page(|page| update::open_page(&page));
-    ui.on_minimize_window(minimize_window);
     ui.on_copy_secret_key(|| {
         let key: String = window().get_secret_key().split_whitespace().collect();
         notice(if copy_to_clipboard(key) {

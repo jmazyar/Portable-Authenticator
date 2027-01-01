@@ -53,7 +53,9 @@ impl Release {
 
 /// The number of this build, which is never shown. Only builds made for a release have one.
 fn this_build() -> Option<u64> {
-    option_env!("PORTABLE_AUTHENTICATOR_BUILD_NUMBER")?.parse().ok()
+    option_env!("PORTABLE_AUTHENTICATOR_BUILD_NUMBER")?
+        .parse()
+        .ok()
 }
 
 /// Development builds have no number to compare, so they never update.
@@ -123,8 +125,9 @@ pub(crate) fn curl_with(args: &[&str], unavailable: &str, failed: &str) -> Resul
     // `-q` must come first: it makes curl ignore any `.curlrc` settings file.
     let output = command(curl)
         .args(["-q", "--proto", "=https", "--proto-redir", "=https"])
-        // Without `--globoff`, curl reads brackets in an address as a list of addresses.
-        .args(["--fail", "--silent", "--show-error", "--location", "--globoff"])
+        .args(["--fail", "--silent", "--show-error", "--location"])
+        // Otherwise curl reads brackets in an address as a list of addresses.
+        .arg("--globoff")
         .args(["--user-agent", "portable-authenticator"])
         .args(args)
         .output()

@@ -16,7 +16,7 @@ pub const VAULT_FILE: &str = "authenticator.vault";
 const SETTINGS_FILE: &str = "settings.json";
 /// The smallest window the layout supports, matching the window's minimum size.
 const MIN_WIDTH: u32 = 360;
-const MIN_HEIGHT: u32 = 512;
+const MIN_HEIGHT: u32 = 480;
 const MAX_SIZE: u32 = 16_000;
 /// Theme choices, in the order of the Appearance setting.
 const THEMES: [&str; 3] = ["system", "light", "dark"];

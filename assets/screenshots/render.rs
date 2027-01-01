@@ -19,7 +19,7 @@ slint::include_modules!();
 
 // The window's minimum size, from ui/app.slint.
 const MIN_WIDTH: u32 = 360;
-const MIN_HEIGHT: u32 = 512;
+const MIN_HEIGHT: u32 = 480;
 const SCALE: f32 = 2.0;
 
 struct Offscreen {
@@ -161,7 +161,7 @@ fn main() {
 
     ui.set_page(Page::Settings);
     // Tall enough for the whole page, so the README shows every option.
-    shot("settings", 1040, 1640);
+    shot("settings", 1040, 1608);
 
     ui.set_page(Page::Accounts);
     ui.set_account_editing(false);
@@ -236,7 +236,7 @@ fn main() {
     shot("narrow-recovery", min_width, 1000);
     ui.set_page(Page::Settings);
     ui.set_dialog(DialogKind::None);
-    shot("narrow-settings", min_width, 2010);
+    shot("narrow-settings", min_width, 1978);
     ui.set_page(Page::Accounts);
     ui.set_dialog(DialogKind::Secret);
     shot("min-secret", min_width, min_height);
